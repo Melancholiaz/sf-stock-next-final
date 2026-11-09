@@ -356,5 +356,83 @@
 
     <div id="toast"></div>
     <script src="/script.js"></script>
+    <!-- หน้าต่างเข้าสู่ระบบ (Login Overlay) -->
+    <div id="login-overlay" class="hidden">
+        <form class="login-box" onsubmit="handleSfLogin(event)">
+            <div class="brand">
+                <img src="/icon.jpg" alt="SF">
+                <div>
+                    <h1>เข้าสู่ระบบ SF Stock</h1>
+                    <p>ระบุชื่อเล่นและรหัสผ่านเพื่อบันทึกประวัติการทำงาน</p>
+                </div>
+            </div>
+            <div id="login-err" class="login-err"></div>
+            <label for="login-nickname">ชื่อผู้ใช้งาน (Nickname)</label>
+            <input type="text" id="login-nickname" placeholder="เช่น บอส, เมย์, ก้อง" maxlength="40" required>
+            <label for="login-pin">รหัสผ่าน (PIN)</label>
+            <input type="password" id="login-pin" placeholder="พนักงาน 1234 / แอดมิน 9999" required>
+            <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; height:44px; margin-top:18px;">
+                เข้าสู่ระบบ
+            </button>
+        </form>
+    </div>
+
+    <script>
+    // เพิ่มปุ่มออกจากระบบในแถบชื่อผู้ใช้มุมขวาบน
+    (function setupAuthUi() {
+        const chip = document.querySelector('.user-chip');
+        if (chip && !document.getElementById('btn-logout')) {
+            const btn = document.createElement('button');
+            btn.id = 'btn-logout';
+            btn.type = 'button';
+            btn.textContent = 'ออก';
+            btn.onclick = handleSfLogout;
+            chip.appendChild(btn);
+        }
+    })();
+
+    // ดักจับการตอบกลับ 401 (ยังไม่ล็อกอิน) ให้เปิดหน้าต่าง Login อัตโนมัติ
+    const origFetch = window.fetch;
+    window.fetch = async function(...args) {
+        const res = await origFetch.apply(this, args);
+        if (res.status === 401 && !String(args[0]).includes('action=login')) {
+            document.getElementById('login-overlay')?.classList.remove('hidden');
+        }
+        return res;
+    };
+
+    async function handleSfLogin(e) {
+        e.preventDefault();
+        const errEl = document.getElementById('login-err');
+        errEl.style.display = 'none';
+        const nickname = document.getElementById('login-nickname').value.trim();
+        const pin = document.getElementById('login-pin').value.trim();
+
+        try {
+            const res = await origFetch('/api?action=login', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ nickname, pin })
+            });
+            const data = await res.json();
+            if (!res.ok || data.status !== 'success') {
+                errEl.textContent = data.msg || 'เข้าสู่ระบบไม่สำเร็จ';
+                errEl.style.display = 'block';
+                return;
+            }
+            document.getElementById('login-overlay').classList.add('hidden');
+            window.location.reload();
+        } catch (err) {
+            errEl.textContent = 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้';
+            errEl.style.display = 'block';
+        }
+    }
+
+    async function handleSfLogout() {
+        if (!confirm('ต้องการออกจากระบบใช่หรือไม่?')) return;
+        await origFetch('/api?action=logout', { method: 'POST' });
+        window.location.reload();
+    }
+    </script>
 </body>
 </html>
