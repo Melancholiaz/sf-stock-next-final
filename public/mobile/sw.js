@@ -1,6 +1,6 @@
-/* SF Stock – Service Worker: ให้เปิดแอปได้แม้เน็ตหลุด (ไม่เก็บข้อมูล API ไว้ใน cache) */
+/* SF Stock – เก็บไฟล์หน้าแอปสำหรับออฟไลน์ โดยให้ API เชื่อมต่อเซิร์ฟเวอร์เสมอ */
 const CACHE_PREFIX = 'sf-stock-next-';
-const VERSION = CACHE_PREFIX + 'v2';
+const VERSION = CACHE_PREFIX + 'v3';
 const SHELL = ['/mobile', '/mobile/index.html', '/mobile/mobile.js', '/mobile/mobile.css', '/sf-theme.css', '/mobile/manifest.webmanifest', '/mobile/icon-192.png', '/mobile/icon-512.png', '/icon.jpg',
                'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js'];
 
