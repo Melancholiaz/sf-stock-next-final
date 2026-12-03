@@ -5,6 +5,10 @@ import crypto from 'node:crypto';
 import { sql } from '../../lib/db.mjs';
 import { ensureSchemaOnce } from '../../lib/schema.mjs';
 import { SF_ZONES, SF_FIELDS, TZ } from '../../lib/constants.mjs';
+import {
+  ensureAuthTables, getSessionUser, insertSession, lockCredentials, matchesPin,
+  matchesSession, newSessionToken, readCredentials, SESSION_VERSION, sessionCookie, storePin, validPin,
+} from '../../lib/auth.mjs';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -46,77 +50,33 @@ function clientIp(req) {
 }
 
 const todayBangkok = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
-const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 
-/* ---------- จัดการ Cookie & Session ล็อกอิน ---------- */
-function getCookieToken(req) {
-  const cookie = req.headers.get('cookie') || '';
-  const m = cookie.match(/(?:^|;\s*)sf_token=([^;]+)/);
-  return m ? decodeURIComponent(m[1]) : null;
+const sessionActions = {
+  me: null, logout: null, read: null, update: null, confirm: null,
+  get_history_list: null, get_history_detail: null, get_dashboard_data: null,
+  create: 'manageProducts', delete: 'manageProducts',
+  save_history: 'manageHistory', update_history_record: 'manageHistory',
+  audit_log: 'viewAudit', backup_export: 'exportBackup', change_pin: 'changePin',
+};
+
+function permissionsFor(role) {
+  const admin = role === 'admin';
+  return { manageProducts: admin, manageHistory: admin, viewAudit: admin, exportBackup: admin, changePin: admin };
 }
 
-function makeSessionCookie(token, maxAgeSec = 86400 * 7) {
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  return `sf_token=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`;
-}
+const userView = ({ nickname, role, queueOwner }) =>
+  ({ status: 'success', nickname, role, queueOwner, permissions: permissionsFor(role) });
 
-let authTablesReady = false;
-async function ensureAuthTables(db) {
-  if (authTablesReady) return;
-  await db`
-    create table if not exists sf_settings (
-      k varchar(64) primary key,
-      v text not null
-    )
-  `;
-  await db`
-    create table if not exists sf_sessions (
-      token_hash char(64) primary key,
-      nickname varchar(40) not null,
-      role varchar(10) not null,
-      created_at timestamp not null default now(),
-      last_seen timestamp not null default now(),
-      expires_at timestamp not null,
-      ip varchar(45) not null default ''
-    )
-  `;
-  await db`
-    create table if not exists sf_login_attempts (
-      id serial primary key,
-      ip varchar(45) not null,
-      at timestamp not null default now()
-    )
-  `;
-  // ตั้งรหัสเริ่มต้น พนักงาน = 1234, แอดมิน = 9999 (ถ้ายังไม่มีในระบบ)
-  await db`
-    insert into sf_settings (k, v) values
-      ('pin_plain', '1234'),
-      ('admin_plain', '9999')
-    on conflict (k) do nothing
-  `;
-  authTablesReady = true;
-}
+const loginRequired = () =>
+  json({ status: 'error', msg: 'กรุณาเข้าสู่ระบบอีกครั้ง', need_login: true }, 401);
 
-async function getSessionUser(req, db) {
-  const rawToken = getCookieToken(req);
-  if (!rawToken) return null;
-  const tokenHash = sha256(rawToken);
-  const rows = await db`
-    select nickname, role
-    from sf_sessions
-    where token_hash = ${tokenHash} and expires_at > now()
-    limit 1
-  `;
-  if (!rows.length) return null;
-  await db`update sf_sessions set last_seen = now() where token_hash = ${tokenHash}`;
-  return { nickname: rows[0].nickname, role: rows[0].role, tokenHash };
-}
+const pinSetupError = () => fail('ยังไม่ได้ตั้งรหัสผู้ใช้งานและแอดมิน กรุณาติดต่อแอดมิน', 503);
 
 /* ---------- ประวัติการแก้ไข (Audit Log) ---------- */
 async function audit(q, who, ip, action, productId = null, productName = null, field = null, oldV = null, newV = null) {
   const toStr = (v) => (v === null || v === undefined ? null : (typeof v === 'object' ? JSON.stringify(v) : String(v)));
   await q`insert into sf_audit_log (at, nickname, role, action, product_id, product_name, field, old_value, new_value, ip)
-          values (now(), ${who.nickname.slice(0, 40)}, ${who.role}, ${action}, ${productId}, ${productName}, ${field}, ${toStr(oldV)}, ${toStr(newV)}, ${ip})`;
+          values (now(), ${who.nickname}, ${who.role}, ${action}, ${productId}, ${productName}, ${field}, ${toStr(oldV)}, ${toStr(newV)}, ${ip})`;
 }
 
 /* ---------- ดึงสินค้าทั้งหมดในรูปแบบที่หน้าเว็บใช้ ---------- */
@@ -164,34 +124,36 @@ const actions = {
     const nickname = strIn(body, 'nickname', 40);
     const pin = strIn(body, 'pin', 64);
 
-    const settings = await db`select k, v from sf_settings where k in ('pin_plain', 'admin_plain')`;
-    const map = Object.fromEntries(settings.map((s) => [s.k, s.v]));
-    const staffPin = map.pin_plain || process.env.STAFF_PIN || '1234';
-    const adminPin = map.admin_plain || process.env.ADMIN_PIN || '9999';
+    const rawToken = newSessionToken();
+    const user = await db.begin(async (tx) => {
+      await lockCredentials(tx);
+      await tx`select pg_advisory_xact_lock(7820412, hashtext(${ip}))`;
+      const [{ n }] = await tx`select count(*) as n from sf_login_attempts
+                              where ip = ${ip} and at > now() - interval '15 minutes'`;
+      if (Number(n) >= 10) fail('ลองเข้าสู่ระบบหลายครั้ง กรุณารอสักครู่แล้วลองใหม่', 429);
 
-    let role = null;
-    if (pin === adminPin) role = 'admin';
-    else if (pin === staffPin) role = 'staff';
-    else {
-      await db`insert into sf_login_attempts (ip, at) values (${ip}, now())`;
-      await audit(db, { nickname, role: 'guest' }, ip, 'login_fail', null, null, 'pin', null, 'รหัสผ่านผิด');
-      fail('รหัสผ่านไม่ถูกต้อง', 401);
-    }
-
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = sha256(rawToken);
-    await db`
-      insert into sf_sessions (token_hash, nickname, role, created_at, last_seen, expires_at, ip)
-      values (${tokenHash}, ${nickname}, ${role}, now(), now(), now() + interval '7 days', ${ip})
-    `;
-
-    const user = { nickname, role };
-    await audit(db, user, ip, 'login', null, 'เข้าสู่ระบบ', 'session', null, `สิทธิ์: ${role}`);
+      const credentials = await readCredentials(tx);
+      if (!credentials) pinSetupError();
+      const [admin, staff] = await Promise.all([
+        matchesPin(pin, credentials.admin), matchesPin(pin, credentials.staff),
+      ]);
+      if (admin && staff) pinSetupError();
+      if (!admin && !staff) {
+        await tx`insert into sf_login_attempts (ip, at) values (${ip}, now())`;
+        await audit(tx, { nickname, role: 'guest' }, ip, 'login_fail', null, null, 'pin', null, 'รหัสผ่านผิด');
+        return null;
+      }
+      const role = admin ? 'admin' : 'staff';
+      const session = await insertSession(tx, req, rawToken, nickname, role, ip);
+      await audit(tx, session, ip, 'login', null, 'เข้าสู่ระบบ', 'session', null, `สิทธิ์: ${role}`);
+      return session;
+    });
+    if (!user) fail('รหัสผ่านไม่ถูกต้อง', 401);
 
     return json(
-      { status: 'success', nickname, role },
+      userView(user),
       200,
-      { 'Set-Cookie': makeSessionCookie(rawToken, 86400 * 7) }
+      { 'Set-Cookie': sessionCookie(rawToken) }
     );
   },
 
@@ -205,31 +167,36 @@ const actions = {
     return json(
       { status: 'success' },
       200,
-      { 'Set-Cookie': makeSessionCookie('', 0) }
+      { 'Set-Cookie': sessionCookie('') }
     );
   },
 
   /* เปลี่ยนรหัส PIN (เฉพาะแอดมิน) */
   async change_pin({ req, db, user, ip, body }) {
     requirePost(req);
-    if (user.role !== 'admin') fail('ต้องใช้สิทธิ์แอดมิน', 403);
-    const staffPin = strIn(body, 'staff_pin', 32, false);
-    const adminPin = strIn(body, 'admin_pin', 32, false);
+    const staffPin = strIn(body, 'staff_pin', 64, false);
+    const adminPin = strIn(body, 'admin_pin', 64, false);
     if (!staffPin && !adminPin) fail('กรุณาระบุรหัสผ่านใหม่');
-    if (staffPin) {
-      await db`insert into sf_settings (k, v) values ('pin_plain', ${staffPin})
-               on conflict (k) do update set v = excluded.v`;
-    }
-    if (adminPin) {
-      await db`insert into sf_settings (k, v) values ('admin_plain', ${adminPin})
-               on conflict (k) do update set v = excluded.v`;
-    }
-    await audit(db, user, ip, 'change_pin', null, 'ตั้งค่าระบบ', 'pin', null, 'เปลี่ยนรหัส PIN');
+    if ((staffPin && !validPin(staffPin)) || (adminPin && !validPin(adminPin))) fail('รหัสผ่านต้องยาว 8–64 ตัวอักษร');
+
+    await db.begin(async (tx) => {
+      await lockCredentials(tx, true);
+      const active = await getSessionUser(req, tx);
+      if (!active || active.tokenHash !== user.tokenHash) fail('กรุณาเข้าสู่ระบบอีกครั้ง', 401);
+      const credentials = await readCredentials(tx);
+      if (!credentials) pinSetupError();
+      const same = staffPin && adminPin ? staffPin === adminPin
+        : staffPin ? await matchesPin(staffPin, credentials.admin) : await matchesPin(adminPin, credentials.staff);
+      if (same) fail('รหัสผู้ใช้งานและแอดมินต้องต่างกัน');
+      if (staffPin) await storePin(tx, 'staff', staffPin, user.tokenHash);
+      if (adminPin) await storePin(tx, 'admin', adminPin, user.tokenHash);
+      await audit(tx, user, ip, 'change_pin', null, 'ตั้งค่าระบบ', 'pin', null, 'เปลี่ยนรหัส PIN');
+    });
     return { status: 'success' };
   },
 
   async me({ user }) {
-    return { status: 'success', nickname: user.nickname, role: user.role };
+    return userView(user);
   },
 
   async read({ db }) {
@@ -240,6 +207,7 @@ const actions = {
     requirePost(req);
     const field = String(body.field ?? '');
     if (!Object.hasOwn(SF_FIELDS, field)) fail('Invalid field');
+    if (field === 'unit_per_box' && !permissionsFor(user.role).manageProducts) fail('ต้องใช้สิทธิ์แอดมิน', 403);
     const col = SF_FIELDS[field];
     const val = numIn(body.value);
     if (field === 'unit_per_box' && val <= 0) fail('จำนวนต่อลังต้องมากกว่า 0');
@@ -265,7 +233,7 @@ const actions = {
     if (!p) fail('ไม่พบสินค้า (อาจถูกลบไปแล้ว)', 404);
     if (body.value) {
       await db`insert into sf_confirmations (product_id, zone, confirmed_by, confirmed_at)
-               values (${id}, ${zone}, ${user.nickname.slice(0, 40)}, now())
+               values (${id}, ${zone}, ${user.nickname}, now())
                on conflict (product_id, zone) do update
                set confirmed_by = excluded.confirmed_by, confirmed_at = excluded.confirmed_at`;
       await audit(db, user, ip, 'confirm', id, p.name, zone, 0, 1);
@@ -310,8 +278,12 @@ const actions = {
     requirePost(req);
     const id = Number(body.id ?? 0) || 0;
     if (!Array.isArray(body.groups)) fail('ข้อมูลไม่ถูกต้อง');
-    await db`update stock_history set json_data = ${JSON.stringify(body.groups)} where id = ${id}`;
-    await audit(db, user, ip, 'edit_history', null, 'แก้ไขประวัติย้อนหลัง', 'history', null, `history#${id}`);
+    await db.begin(async (tx) => {
+      const updated = await tx`update stock_history set json_data = ${JSON.stringify(body.groups)}
+                               where id = ${id} returning id`;
+      if (!updated.length) fail('ไม่พบประวัติ', 404);
+      await audit(tx, user, ip, 'edit_history', null, 'แก้ไขประวัติย้อนหลัง', 'history', null, `history#${id}`);
+    });
     return { status: 'success' };
   },
 
@@ -351,7 +323,6 @@ const actions = {
   },
 
   async audit_log({ db, user, url }) {
-    if (user.role !== 'admin') fail('ต้องใช้สิทธิ์แอดมิน', 403);
     const limit = Math.max(1, Math.min(500, Number(url.searchParams.get('limit')) || 200));
     const before = Number(url.searchParams.get('before')) || 0;
     const search = (url.searchParams.get('q') || '').trim();
@@ -371,14 +342,13 @@ const actions = {
              to_char(created_at at time zone ${TZ}, 'YYYY-MM-DD HH24:MI:SS') as login_at,
              to_char(last_seen at time zone ${TZ}, 'YYYY-MM-DD HH24:MI:SS') as last_seen
       from sf_sessions
-      where expires_at > now()
+      where auth_version = ${SESSION_VERSION} and expires_at > now()
       order by last_seen desc
     `;
     return { status: 'success', rows: rows.map((r) => ({ ...r, id: Number(r.id) })), sessions };
   },
 
   async backup_export({ db, user, ip }) {
-    if (user.role !== 'admin') fail('ต้องใช้สิทธิ์แอดมิน', 403);
     const dump = {
       exported_at: new Date().toISOString(),
       products: await db`select * from products order by id`,
@@ -404,13 +374,17 @@ async function handle(req) {
   try {
     const url = new URL(req.url);
     const action = url.searchParams.get('action') || '';
-    if (!Object.hasOwn(actions, action)) fail('Unknown action', 404);
+    if (action !== 'ping' && action !== 'login' && !Object.hasOwn(sessionActions, action)) fail('Unknown action', 404);
 
     if (action === 'ping') return json(await actions.ping());
 
     const db = sql();
-    await ensureSchemaOnce();
-    await ensureAuthTables(db);
+
+    const user = action === 'login' ? null : await getSessionUser(req, db);
+    if (!user && action === 'logout') return await actions.logout({ req, db, user });
+    if (action !== 'login' && (!user || (action !== 'me' && !matchesSession(req, user)))) return loginRequired();
+    const permission = sessionActions[action];
+    if (permission && !permissionsFor(user.role)[permission]) fail('ต้องใช้สิทธิ์แอดมิน', 403);
 
     let body = {};
     if (req.method === 'POST') {
@@ -420,15 +394,10 @@ async function handle(req) {
 
     const ip = clientIp(req);
 
-    // คำสั่ง login เรียกได้โดยไม่ต้องมี session เดิม
+    await ensureSchemaOnce();
     if (action === 'login') {
+      await ensureAuthTables(db);
       return await actions.login({ req, db, body, ip });
-    }
-
-    // ตรวจสอบการล็อกอินสำหรับทุกคำสั่งอื่น
-    const user = await getSessionUser(req, db);
-    if (!user) {
-      return json({ status: 'error', msg: 'กรุณาเข้าสู่ระบบก่อนใช้งาน', need_login: true }, 401);
     }
 
     const result = await actions[action]({ req, url, db, body, user, ip });
