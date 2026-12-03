@@ -18,6 +18,29 @@
 </head>
 <body>
 
+    <main id="loginScreen" class="screen login-screen">
+        <header class="brand">
+            <img src="/icon.jpg" alt="SF">
+            <div>
+                <h1>SF Stock</h1>
+                <p>เข้าสู่ระบบนับสต็อก</p>
+            </div>
+        </header>
+        <form id="mobileLoginForm" class="login-panel">
+            <div class="field">
+                <label for="loginNickname">ชื่อผู้ใช้งาน</label>
+                <input id="loginNickname" name="nickname" autocomplete="username" maxlength="40" required>
+            </div>
+            <div class="field">
+                <label for="loginPin">รหัส PIN</label>
+                <input id="loginPin" name="pin" type="password" autocomplete="current-password" maxlength="64" required>
+            </div>
+            <p id="loginMessage" class="account-message" role="status"></p>
+            <button type="submit" class="btn-main">เข้าสู่ระบบ</button>
+            <button id="retryMobileSession" type="button" class="utility-btn" hidden>ตรวจสอบการเข้าสู่ระบบอีกครั้ง</button>
+        </form>
+    </main>
+
     <!-- เมนูหลัก -->
     <main id="menuScreen" class="screen">
         <header class="brand">
@@ -28,7 +51,11 @@
             </div>
         </header>
         <div class="user-row">
-            <span>ผู้ใช้งาน <b id="userNick">-</b><span class="role-tag" id="userRole">พนักงาน</span></span>
+            <button type="button" class="account-button" data-account aria-haspopup="dialog">
+                <span class="role-tag" data-role-label></span>
+                <span class="account-name" data-account-name></span>
+                <span class="account-hint">สิทธิ์และบัญชี</span>
+            </button>
         </div>
         <section class="list-panel" aria-labelledby="areas-title">
             <h2 id="areas-title" class="section-label">เลือกพื้นที่ที่จะนับ</h2>
@@ -92,8 +119,14 @@
           <div class="app-head-inner">
             <div class="app-head-row">
                 <button onclick="goBackMenu()" class="head-btn" aria-label="กลับ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 6l-6 6 6 6"/></svg></button>
-                <h1 id="zoneTitle">...</h1>
-                <button onclick="openAddProductModal()" class="head-btn add"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>เพิ่ม</button>
+                <div class="zone-heading">
+                    <h1 id="zoneTitle"></h1>
+                    <button type="button" class="account-button account-compact" data-account aria-haspopup="dialog">
+                        <span class="role-tag" data-role-label></span>
+                        <span class="account-name" data-account-name></span>
+                    </button>
+                </div>
+                <button onclick="openAddProductModal()" class="head-btn add" data-add-product hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 5v14M5 12h14"/></svg>เพิ่มสินค้า</button>
             </div>
             <div class="search-row">
                 <div class="search-box">
@@ -148,10 +181,6 @@
                 <label for="new_unit">บรรจุต่อลัง (ชิ้น)</label>
                 <input type="number" id="new_unit" inputmode="decimal" value="1" onfocus="isEditingField=true" onblur="isEditingField=false">
             </div>
-            <div class="field" id="adminPwField">
-                <label for="new_admin_pw">รหัสแอดมิน (ต้องให้แอดมินยืนยัน)</label>
-                <input type="password" id="new_admin_pw" autocomplete="off" onfocus="isEditingField=true" onblur="isEditingField=false">
-            </div>
             <button onclick="saveNewProduct()" class="btn-main" style="margin-top:6px;">บันทึกสินค้า</button>
         </div>
     </div>
@@ -166,6 +195,26 @@
     </div>
 
     <div id="syncPill" role="status"><span class="dot"></span><span id="syncText"></span></div>
+    <dialog id="accountDialog" class="sheet" aria-labelledby="accountTitle">
+        <form method="dialog">
+            <button class="x-btn" aria-label="ปิด">&times;</button>
+        </form>
+        <h3 id="accountTitle">สิทธิ์และบัญชี</h3>
+        <p class="account-identity"><span class="role-tag" data-role-label></span> <strong data-account-name></strong></p>
+        <ul class="account-permissions">
+            <li>ดูและค้นหาสต็อก แก้จำนวน และยืนยันหรือยกเลิกการยืนยันการนับ</li>
+            <li>ดูประวัติยอดและแดชบอร์ด รวมถึงส่งออกและเทียบ Excel จาก <a href="/desktop.html">มุมมองเดสก์ท็อป</a></li>
+            <li data-permission="manageProducts" hidden>เพิ่มสินค้า และใช้เดสก์ท็อปเพื่อลบสินค้าหรือแก้จำนวนบรรจุต่อลัง</li>
+            <li data-permission="manageHistory" hidden>บันทึกยอดประจำวันและแก้ยอดย้อนหลังจากเดสก์ท็อป</li>
+            <li data-permission="viewAudit" hidden>ดูประวัติการแก้ไขและการเข้าสู่ระบบจากเดสก์ท็อป</li>
+            <li data-permission="exportBackup" hidden>ดาวน์โหลดข้อมูลสำรองจากเดสก์ท็อป</li>
+            <li data-permission="changePin" hidden>เปลี่ยน PIN ของแต่ละบทบาทจากเดสก์ท็อป</li>
+        </ul>
+        <p id="staffLimits" class="account-message" hidden>การจัดการสินค้า การบันทึกยอดประจำวัน และเครื่องมือแอดมินใช้สิทธิ์ ADMIN</p>
+        <p id="accountMessage" class="account-message" role="status"></p>
+        <button id="mobileLogout" type="button" class="utility-btn logout-btn">ออกจากระบบ</button>
+    </dialog>
+
     <dialog id="voiceDialog" class="sheet" aria-labelledby="voiceTitle">
         <form method="dialog">
             <button class="x-btn" aria-label="ปิด">&times;</button>
