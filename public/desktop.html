@@ -23,7 +23,7 @@
             --ok: #137645; --danger: #BC343D;
         }
         * { box-sizing: border-box; }
-        .hidden { display: none !important; }
+        .hidden, [hidden] { display: none !important; }
         body { font-family: var(--sf-font); background: var(--bg); color: var(--ink); margin: 0; }
         .num { font-variant-numeric: tabular-nums; }
 
@@ -40,6 +40,7 @@
         .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
         .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 12px; border-radius: 6px; font: inherit; font-size: 14px; font-weight: 500; border: 1px solid #CDD9E6; background: var(--card); color: var(--ink); cursor: pointer; transition: background .15s, border-color .15s, color .15s; white-space: nowrap; text-decoration: none; }
         .btn:hover { background: var(--sf-tint); border-color: var(--sf-tint-2); color: var(--sf-deep); }
+        button:disabled { opacity: .6; cursor: default; }
         .btn:focus-visible, .cell-input:focus-visible, .unit-input:focus-visible { outline: 2px solid var(--sf); outline-offset: -2px; }
         .btn svg { width: 16px; height: 16px; flex: none; }
         .btn-primary { background: var(--sf); border-color: var(--sf); color: #fff; font-weight: 600; }
@@ -58,6 +59,7 @@
 
         .banner { background: #FFF6E5; border: 1px solid #F5D9A3; color: #8A5A00; padding: 12px 16px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; display: flex; align-items: center; gap: 12px; }
         .banner button { margin-left: auto; background: #fff; border: 1px solid #F5D9A3; border-radius: 6px; padding: 6px 12px; font-weight: 600; color: #8A5A00; cursor: pointer; }
+        .banner .actions { margin-inline-start: auto; }
 
         /* ---------- Excel Table ---------- */
         .table-card { background: var(--card); border: 1px solid #C7D6EA; border-radius: 8px; overflow: hidden; }
@@ -149,17 +151,26 @@
         .calc-out .u, .calc-out .l { font-size: 12px; color: var(--muted); }
 
         /* ---------- สิทธิ์ / ล็อกอิน ---------- */
-        body.role-staff .admin-only { display: none !important; }
-        .user-chip { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-radius: 999px; background: var(--bg); font-size: 13px; color: var(--muted); }
-        .user-chip b { color: var(--ink); }
-        .user-chip button { border: none; background: #fff; border-radius: 999px; height: 28px; padding: 0 10px; font: inherit; font-size: 12.5px; color: var(--danger); cursor: pointer; }
+        .user-chip { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 7px; min-height: 38px; padding: 4px 8px; border: 1px solid #7392C4; border-radius: 6px; background: #204B95; font-size: 13px; color: #fff; }
+        .user-chip b { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .role-badge { padding: 3px 7px; border-radius: 4px; background: #D9F6FF; color: #09285E; font-weight: 700; font-size: 12px; white-space: nowrap; }
+        .role-badge[data-role="admin"] { background: var(--sf-orange); color: #251700; }
+        .user-chip button { border: none; border-radius: 4px; background: transparent; min-height: 28px; padding: 0 5px; font: inherit; color: #fff; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
         #login-overlay { position: fixed; inset: 0; z-index: 90; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 16px; }
         .login-box { background: #fff; border: 1px solid #E1E8F1; border-radius: 18px; padding: 28px; width: 100%; max-width: 380px; }
         .login-box .brand { margin-bottom: 20px; }
         .login-box label { display: block; font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
         .login-box input { width: 100%; height: 44px; border: 1px solid #E1E8F1; border-radius: 10px; padding: 0 12px; font: inherit; font-size: 15px; }
         .login-box input:focus { outline: none; border-color: var(--sf); box-shadow: 0 0 0 3px rgba(27,99,175,.15); }
-        .login-err { display: none; background: #FDECEC; color: var(--danger); border-radius: 10px; padding: 10px 12px; font-size: 13.5px; margin-bottom: 6px; }
+        .login-err { background: #FDECEC; color: var(--danger); border-radius: 10px; padding: 10px 12px; font-size: 13.5px; margin-bottom: 6px; }
+        .login-submit { width: 100%; justify-content: center; height: 44px; margin-top: 18px; }
+        #permissions-dialog { position: fixed; inset: 0; margin: auto; width: min(100% - 32px, 520px); height: fit-content; max-height: calc(100dvh - 32px); overflow: auto; color: var(--ink); border: 1px solid var(--line); padding: 0; }
+        #permissions-dialog::backdrop { background: rgba(15,30,51,.45); }
+        .permission-list { margin: 0; padding-inline-start: 22px; font-size: 14px; }
+        .permission-list li + li { margin-top: 5px; }
+        .permission-heading { font-size: 15px; margin-bottom: 5px; }
+        .permission-state { color: var(--muted); font-size: 13px; }
+        .unit-text { font-weight: 600; color: var(--ink); }
         .conf-badge { display: inline-flex; align-items: center; gap: 3px; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: #E7F6EE; color: var(--ok); font-size: 11.5px; font-weight: 600; cursor: help; }
 
         /* ---------- เครื่องมือแอดมิน ---------- */
@@ -180,9 +191,6 @@
         #toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 16px); background: #0F1E33; color: #fff; padding: 11px 20px; border-radius: 999px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 95; }
         #toast.show { opacity: 1; transform: translate(-50%, 0); }
         #toast.err { background: var(--danger); }
-        .topbar .user-chip { background: #204B95; color: #E0EBFC; border-radius: 6px; }
-        .topbar .user-chip b { color: #fff; }
-        .topbar .user-chip button { background: transparent; color: #fff; border-radius: 4px; text-decoration: underline; text-underline-offset: 2px; }
         a:focus-visible, button:focus-visible, .table-scroll:focus-visible { outline: 2px solid var(--sf-blue); outline-offset: 2px; }
         .topbar :focus-visible { outline-color: var(--sf-cyan); }
         @media (max-width: 767px) {
@@ -194,7 +202,7 @@
 </head>
 <body>
 
-    <header class="topbar">
+    <header class="topbar" id="topbar" inert>
         <div class="topbar-inner">
             <div class="brand">
                 <img src="/icon.jpg" alt="SF">
@@ -207,12 +215,17 @@
                 <a class="btn btn-ghost" href="/mobile">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M11 18h2"/></svg>หน้ามือถือ
                 </a>
-                <span class="user-chip"><span><b id="user-nick">-</b> · <span id="user-role">-</span></span></span>
+                <div class="user-chip" id="user-chip" hidden>
+                    <b id="user-nick"></b>
+                    <span id="user-role" class="role-badge"></span>
+                    <button id="btn-permissions" type="button">สิทธิ์ของฉัน</button>
+                    <button id="btn-logout" type="button">ออกจากระบบ</button>
+                </div>
             </div>
         </div>
     </header>
 
-    <main class="page">
+    <main class="page" id="stock-page" hidden>
         <div id="history-banner" class="hidden banner" role="alert"></div>
         <div class="workspace-head">
             <div>
@@ -220,7 +233,7 @@
                 <p id="current-date-display" class="workspace-date"></p>
             </div>
             <div class="actions" aria-label="เครื่องมือจัดการสต็อก">
-                <button id="btn-add" class="btn admin-only">
+                <button id="btn-add" class="btn" data-permission="manageProducts" hidden>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>เพิ่มสินค้า
                 </button>
                 <button id="btn-history" class="btn">
@@ -236,10 +249,10 @@
                 <button class="btn" onclick="exportExactExcel()">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>ส่งออก Excel
                 </button>
-                <button class="btn admin-only" onclick="openAdmin('audit')">
+                <button id="btn-admin" class="btn" onclick="openAdmin()" data-permission="viewAudit exportBackup changePin" hidden>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/></svg>แอดมิน
                 </button>
-                <button id="btn-save-daily" class="btn btn-primary admin-only">
+                <button id="btn-save-daily" class="btn btn-primary" data-permission="manageHistory" hidden>
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12l5 5L20 7"/></svg>บันทึกวันนี้
                 </button>
             </div>
@@ -261,7 +274,7 @@
                             <th class="h-booth">BOOTH</th>
                             <th class="h-main">MAIN<small>สต็อก</small></th>
                             <th class="h-total">TOTAL<small>นับได้</small></th>
-                            <th scope="col" style="width:40px;" aria-label="จัดการสินค้า"></th>
+                            <th scope="col" id="manage-products-column" style="width:40px;" aria-label="จัดการสินค้า" hidden></th>
                         </tr>
                     </thead>
                     <tbody id="inventory-body"></tbody>
@@ -329,92 +342,59 @@
                 <button class="x-btn" onclick="document.getElementById('admin-modal').classList.add('hidden')" aria-label="ปิด">&times;</button>
             </div>
             <div class="tabs">
-                <button class="tab" data-tab="audit" onclick="openAdmin('audit')">ประวัติการแก้ไข</button>
-                <button class="tab" data-tab="backup" onclick="openAdmin('backup')">สำรองข้อมูล</button>
+                <button class="tab" data-tab="audit" data-permission="viewAudit" onclick="openAdmin('audit')" hidden>ประวัติการแก้ไข</button>
+                <button class="tab" data-tab="backup" data-permission="exportBackup" onclick="openAdmin('backup')" hidden>สำรองข้อมูล</button>
+                <button class="tab" data-tab="pin" data-permission="changePin" onclick="openAdmin('pin')" hidden>เปลี่ยน PIN</button>
             </div>
             <div class="modal-body" id="admin-body" style="overflow:auto; flex:1;"></div>
         </div>
     </div>
 
-    <div id="toast"></div>
-    <script src="/script.js"></script>
-    <!-- หน้าต่างเข้าสู่ระบบ (Login Overlay) -->
-    <div id="login-overlay" class="hidden">
-        <form class="login-box" onsubmit="handleSfLogin(event)">
+    <dialog id="permissions-dialog" class="modal" aria-labelledby="permissions-title">
+        <div class="modal-head">
+            <h3 id="permissions-title">สิทธิ์ของฉัน</h3>
+            <form method="dialog"><button class="x-btn" aria-label="ปิด">&times;</button></form>
+        </div>
+        <div class="modal-body">
+            <p id="permissions-identity" style="margin-top:0"></p>
+            <h4 class="permission-heading">งานสต็อกประจำวัน</h4>
+            <ul class="permission-list">
+                <li>ดูและแก้จำนวนสต็อก ใช้เครื่องคำนวณ และยืนยันผลนับบนมือถือ</li>
+                <li>ดูประวัติและ Dashboard ส่งออกหรือเทียบไฟล์ Excel</li>
+            </ul>
+            <h4 class="permission-heading">สิทธิ์จัดการระบบ</h4>
+            <ul class="permission-list">
+                <li>เพิ่มหรือลบสินค้า และแก้จำนวนชิ้นต่อลัง <b class="permission-state" data-capability="manageProducts"></b></li>
+                <li>บันทึกยอดประจำวันและแก้ประวัติย้อนหลัง <b class="permission-state" data-capability="manageHistory"></b></li>
+                <li>ดูประวัติการแก้ไข <b class="permission-state" data-capability="viewAudit"></b></li>
+                <li>ดาวน์โหลดไฟล์สำรองข้อมูล <b class="permission-state" data-capability="exportBackup"></b></li>
+                <li>เปลี่ยน PIN ของแต่ละบทบาท <b class="permission-state" data-capability="changePin"></b></li>
+            </ul>
+        </div>
+    </dialog>
+
+    <div id="toast" role="status"></div>
+    <div id="login-overlay">
+        <section class="login-box" aria-labelledby="login-title">
             <div class="brand">
                 <img src="/icon.jpg" alt="SF">
                 <div>
-                    <h1>เข้าสู่ระบบ SF Stock</h1>
-                    <p>ระบุชื่อเล่นและรหัสผ่านเพื่อบันทึกประวัติการทำงาน</p>
+                    <h1 id="login-title">เข้าสู่ระบบ SF Stock</h1>
+                    <p>ใช้ PIN ที่ได้รับสำหรับบทบาทของคุณ</p>
                 </div>
             </div>
-            <div id="login-err" class="login-err"></div>
-            <label for="login-nickname">ชื่อผู้ใช้งาน (Nickname)</label>
-            <input type="text" id="login-nickname" placeholder="เช่น บอส, เมย์, ก้อง" maxlength="40" required>
-            <label for="login-pin">รหัสผ่าน (PIN)</label>
-            <input type="password" id="login-pin" placeholder="พนักงาน 1234 / แอดมิน 9999" required>
-            <button type="submit" class="btn btn-primary" style="width:100%; justify-content:center; height:44px; margin-top:18px;">
-                เข้าสู่ระบบ
-            </button>
-        </form>
+            <p id="session-status" role="status">กำลังตรวจสอบการเข้าสู่ระบบ…</p>
+            <button id="btn-session-retry" class="btn" type="button" hidden>ลองอีกครั้ง</button>
+            <form id="login-form" hidden>
+                <p id="login-err" class="login-err" role="alert" hidden></p>
+                <label for="login-nickname">ชื่อผู้ใช้งาน</label>
+                <input type="text" id="login-nickname" autocomplete="username" maxlength="40" required>
+                <label for="login-pin">รหัสผ่าน (PIN)</label>
+                <input type="password" id="login-pin" autocomplete="current-password" maxlength="64" required>
+                <button id="btn-login" type="submit" class="btn btn-primary login-submit">เข้าสู่ระบบ</button>
+            </form>
+        </section>
     </div>
-
-    <script>
-    // เพิ่มปุ่มออกจากระบบในแถบชื่อผู้ใช้มุมขวาบน
-    (function setupAuthUi() {
-        const chip = document.querySelector('.user-chip');
-        if (chip && !document.getElementById('btn-logout')) {
-            const btn = document.createElement('button');
-            btn.id = 'btn-logout';
-            btn.type = 'button';
-            btn.textContent = 'ออก';
-            btn.onclick = handleSfLogout;
-            chip.appendChild(btn);
-        }
-    })();
-
-    // ดักจับการตอบกลับ 401 (ยังไม่ล็อกอิน) ให้เปิดหน้าต่าง Login อัตโนมัติ
-    const origFetch = window.fetch;
-    window.fetch = async function(...args) {
-        const res = await origFetch.apply(this, args);
-        if (res.status === 401 && !String(args[0]).includes('action=login')) {
-            document.getElementById('login-overlay')?.classList.remove('hidden');
-        }
-        return res;
-    };
-
-    async function handleSfLogin(e) {
-        e.preventDefault();
-        const errEl = document.getElementById('login-err');
-        errEl.style.display = 'none';
-        const nickname = document.getElementById('login-nickname').value.trim();
-        const pin = document.getElementById('login-pin').value.trim();
-
-        try {
-            const res = await origFetch('/api?action=login', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ nickname, pin })
-            });
-            const data = await res.json();
-            if (!res.ok || data.status !== 'success') {
-                errEl.textContent = data.msg || 'เข้าสู่ระบบไม่สำเร็จ';
-                errEl.style.display = 'block';
-                return;
-            }
-            document.getElementById('login-overlay').classList.add('hidden');
-            window.location.reload();
-        } catch (err) {
-            errEl.textContent = 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้';
-            errEl.style.display = 'block';
-        }
-    }
-
-    async function handleSfLogout() {
-        if (!confirm('ต้องการออกจากระบบใช่หรือไม่?')) return;
-        await origFetch('/api?action=logout', { method: 'POST' });
-        window.location.reload();
-    }
-    </script>
+    <script src="/script.js"></script>
 </body>
 </html>
