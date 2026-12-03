@@ -17,83 +17,117 @@ const hideLoading = () => { try { $("#loadingOverlay").style.display = "none"; }
 
 try { $("#todayLabel").textContent = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long' }); } catch(e){}
 
-// ===================================================================
-// 🔐 ล็อกอิน + เรียก API + คิวส่งข้อมูล (เก็บในเครื่องเมื่อเน็ตหลุด แล้วส่งทีหลัง)
-// ===================================================================
 const LS = {
-    get: (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch(e) { return d; } },
-    set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} },
-    del: (k) => { try { localStorage.removeItem(k); } catch(e) {} },
+    get(key, fallback) {
+        try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+    },
+    set(key, value) {
+        try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+    },
+    del(key) {
+        try { localStorage.removeItem(key); } catch {}
+    },
 };
-LS.del('sf_auth');
-let auth = { token: '', nickname: 'ผู้ใช้', role: 'admin' };   // ปิดล็อกอินชั่วคราว: เซิร์ฟเวอร์ตัดสินสิทธิ์จริง
-let queue = LS.get('sf_queue', []);          // [{ key, action, body }]
-let netOk = true;
-let flushing = false;
 
+let auth = null;
+let queue = [];
+let netOk = true;
+let flushTask = null;
+let sessionBusy = false;
+
+const queueKey = (owner) => `sf_queue:${owner}`;
+const cacheKey = (owner) => `sf_cache:${owner}`;
+const canManageProducts = () => auth?.permissions.manageProducts === true;
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const findItem = (id) => { for (const g of state.groups) for (const i of g.items) if (i.id === id) return i; return null; };
 
-class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+class ApiError extends Error {
+    constructor(msg, status) {
+        super(msg);
+        this.status = status;
+    }
+}
 
-async function api(action, body = null, extraQuery = '') {
+async function api(action, body = null) {
+    const session = action === 'login' || action === 'me' ? null : auth;
+    const headers = { 'Content-Type': 'application/json' };
+    if (session) headers['X-SF-Queue-Owner'] = session.queueOwner;
+
     let res;
     try {
-        res = await fetch(`${API_URL}?action=${action}${extraQuery}`, {
+        res = await fetch(`${API_URL}?action=${action}`, {
             method: body ? 'POST' : 'GET',
-            headers: { 'Content-Type': 'application/json', ...(auth ? { 'X-Auth-Token': auth.token } : {}) },
+            headers,
             body: body ? JSON.stringify(body) : undefined,
+            credentials: 'same-origin',
             cache: 'no-store',
         });
-    } catch (e) { netOk = false; updateSyncPill(); throw new ApiError('offline', 0); }
+    } catch {
+        netOk = false;
+        updateSyncPill();
+        throw new ApiError('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้', 0);
+    }
+
     netOk = true;
-    let data = null; try { data = await res.json(); } catch(e) {}
-    if (!res.ok || !data || data.status !== 'success') throw new ApiError(data?.msg || `เซิร์ฟเวอร์ผิดพลาด (${res.status})`, res.status);
+    const data = await res.json().catch(() => null);
+    if (res.status === 401 && session && auth === session) requireLogin(data?.msg);
+    if (!res.ok || data?.status !== 'success') throw new ApiError(data?.msg || `เซิร์ฟเวอร์ผิดพลาด (${res.status})`, res.status);
     return data;
 }
 
-/** เพิ่มงานเข้าคิว (งานเดียวกันที่ยังไม่ได้ส่งจะถูกแทนที่ด้วยค่าล่าสุด) */
 function enqueue(item) {
+    if (!auth) return;
     const i = queue.findIndex(q => q.key === item.key);
     if (i >= 0) queue.splice(i, 1);
     queue.push(item);
-    LS.set('sf_queue', queue);
+    LS.set(queueKey(auth.queueOwner), queue);
     updateSyncPill();
     flushQueue();
 }
 
 async function flushQueue() {
-    if (flushing || !auth || !queue.length) { updateSyncPill(); return; }
-    flushing = true; updateSyncPill();
-    try {
-        while (queue.length && auth) {
-            const item = queue[0];
+    if (flushTask) return flushTask;
+    if (!auth || !queue.length) return;
+
+    const session = auth;
+    const pending = queue;
+    flushTask = (async () => {
+        while (pending.length && auth === session) {
+            const item = pending[0];
             try {
                 await api(item.action, item.body);
             } catch (e) {
-                if (e.status === 0 || e.status === 401 || e.status === 429 || e.status >= 500) break;   // ไว้ลองใหม่ทีหลัง
-                showToast('ส่งไม่สำเร็จ: ' + e.message);                                                  // ข้อมูลผิด/สินค้าถูกลบ → ทิ้ง
+                if (e.status === 0 || e.status === 401 || e.status === 429 || e.status >= 500) break;
+                showToast('ส่งไม่สำเร็จ: ' + e.message);
             }
-            const idx = queue.indexOf(item); if (idx >= 0) queue.splice(idx, 1);
-            LS.set('sf_queue', queue);
+            const idx = pending.indexOf(item);
+            if (idx >= 0) pending.splice(idx, 1);
+            LS.set(queueKey(session.queueOwner), pending);
         }
-    } finally { flushing = false; updateSyncPill(); }
+    })();
+    updateSyncPill();
+    try {
+        await flushTask;
+    } finally {
+        flushTask = null;
+        updateSyncPill();
+    }
 }
-setInterval(flushQueue, 5000);
-window.addEventListener('online', () => { netOk = true; flushQueue(); loadData(); });
-window.addEventListener('offline', () => { netOk = false; updateSyncPill(); });
 
 function updateSyncPill() {
-    const pill = $('#syncPill'); if (!pill) return;
-    const n = queue.length;
-    const offline = !netOk || navigator.onLine === false;
+    const pill = $('#syncPill');
     pill.className = '';
     if (!auth) return;
-    if (offline) { pill.className = 'offline'; $('#syncText').textContent = n ? `ออฟไลน์ · รอส่ง ${n} รายการ` : 'ออฟไลน์ · ข้อมูลจะส่งเมื่อเน็ตกลับมา'; }
-    else if (n) { pill.className = 'sending'; $('#syncText').textContent = `กำลังส่ง ${n} รายการ…`; }
+    const n = queue.length;
+    if (!netOk || navigator.onLine === false) {
+        pill.className = 'offline';
+        $('#syncText').textContent = n ? `ออฟไลน์ · รอส่ง ${n} รายการ` : 'ออฟไลน์';
+    } else if (n) {
+        pill.className = 'sending';
+        $('#syncText').textContent = flushTask ? `กำลังส่ง ${n} รายการ…` : `รอส่ง ${n} รายการ`;
+    }
 }
 
-/** ใส่ค่าที่ยังรอส่งกลับลงไปบนข้อมูลจากเซิร์ฟเวอร์ ไม่ให้ตัวเลขเด้งกลับ */
 function applyQueueToState() {
     queue.forEach(q => {
         if (q.action === 'update') applyLocal(q.body.id, q.body.field, q.body.value);
@@ -102,22 +136,145 @@ function applyQueueToState() {
 }
 
 function showScreen(id) {
-    ['loginScreen', 'menuScreen', 'backSubMenuScreen', 'frontSubMenuScreen', 'appScreen'].forEach(s => { const el = document.getElementById(s); if (el) el.style.display = 'none'; });
-    const el = document.getElementById(id); if (el) el.style.display = id === 'appScreen' ? 'block' : 'flex';
+    if (id !== 'loginScreen' && !auth) return;
+    ['loginScreen', 'menuScreen', 'backSubMenuScreen', 'frontSubMenuScreen', 'appScreen'].forEach(screen => {
+        document.getElementById(screen).style.display = screen === id ? (id === 'appScreen' ? 'block' : 'flex') : 'none';
+    });
 }
 
 function showUser() {
-    $('#userNick').textContent = auth?.nickname || '-';
-    $('#userRole').textContent = auth?.role === 'admin' ? 'แอดมิน' : 'พนักงาน';
+    document.querySelectorAll('[data-account-name]').forEach(el => { el.textContent = auth?.nickname || ''; });
+    document.querySelectorAll('[data-role-label]').forEach(el => {
+        el.dataset.role = auth?.role || '';
+        el.textContent = auth ? (auth.role === 'admin' ? 'ADMIN · แอดมิน' : 'USER · ผู้ใช้งาน') : '';
+    });
+    document.querySelectorAll('[data-permission]').forEach(el => { el.hidden = !auth?.permissions[el.dataset.permission]; });
+    $('#staffLimits').hidden = auth?.role !== 'staff';
+    $('[data-add-product]').hidden = !canManageProducts();
 }
 
-// ---------- เริ่มต้นแอป ----------
-const cached = LS.get('sf_cache', null);
-if (cached?.groups) { state.groups = cached.groups; applyQueueToState(); }
-showUser(); showScreen('menuScreen'); showLoading(); loadData().then(() => { hideLoading(); flushQueue(); });
-updateSyncPill();
-setInterval(loadData, 3000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/mobile/sw.js', { scope: '/mobile' }).catch(() => {});
+function requireLogin(message = '', canRetry = false) {
+    if (auth && queue.length) {
+        message = `${message || 'กรุณาเข้าสู่ระบบอีกครั้ง'} · มี ${queue.length} รายการที่ยังส่งไม่สำเร็จจากรอบก่อน`;
+    }
+    auth = null;
+    queue = [];
+    state.groups = [];
+    zone = 'menu';
+    currentEdit = null;
+    query = '';
+    $('#q').value = '';
+    statusFilter = 'all';
+    collapsedGroups.clear();
+    renderedGroups = '';
+    $('#groups').textContent = '';
+    closeSmartModal();
+    closeAddProductModal();
+    closeScan();
+    for (const selector of ['#accountDialog', '#voiceDialog']) {
+        const dialog = $(selector);
+        if (dialog.open) dialog.close();
+    }
+    showUser();
+    updateSyncPill();
+    $('#loginMessage').textContent = message;
+    $('#retryMobileSession').hidden = !canRetry;
+    showScreen('loginScreen');
+}
+
+function startSession(data) {
+    if (!['admin', 'staff'].includes(data.role) || !data.queueOwner || !data.permissions) {
+        throw new ApiError('ตรวจสอบสิทธิ์ไม่สำเร็จ กรุณาลองใหม่', 502);
+    }
+    auth = data;
+    const saved = LS.get(queueKey(auth.queueOwner), []);
+    queue = Array.isArray(saved) ? saved : [];
+    const cache = LS.get(cacheKey(auth.queueOwner), null);
+    state.groups = Array.isArray(cache?.groups) ? cache.groups : [];
+    applyQueueToState();
+    showUser();
+    showScreen('menuScreen');
+    updateSyncPill();
+    loadData();
+    flushQueue();
+}
+
+async function authenticate(action, body) {
+    if (sessionBusy) return;
+    sessionBusy = true;
+    const submit = $('#mobileLoginForm button[type="submit"]');
+    submit.disabled = true;
+    showLoading();
+    try {
+        startSession(await api(action, body));
+    } catch (e) {
+        requireLogin(action === 'me' && e.status === 401 ? '' : e.message, e.status === 0 || e.status >= 500);
+    } finally {
+        $('#loginPin').value = '';
+        submit.disabled = false;
+        sessionBusy = false;
+        hideLoading();
+    }
+}
+
+async function logout() {
+    const session = auth;
+    if (!session) return;
+    const button = $('#mobileLogout');
+    if (button.disabled) return;
+    button.disabled = true;
+    $('#accountMessage').textContent = '';
+    try {
+        await flushQueue();
+        if (auth !== session) return;
+        if (queue.length && !confirm(`ยังมี ${queue.length} รายการที่ไม่ได้ส่ง ต้องการทิ้งรายการเหล่านี้และออกจากระบบหรือไม่?`)) {
+            $('#accountMessage').textContent = 'เชื่อมต่ออินเทอร์เน็ตเพื่อส่งรายการก่อนออกจากระบบ';
+            return;
+        }
+        await api('logout', {});
+        LS.del(queueKey(session.queueOwner));
+        LS.del(cacheKey(session.queueOwner));
+        queue = [];
+        requireLogin('ออกจากระบบแล้ว');
+    } catch (error) {
+        if (auth === session) $('#accountMessage').textContent = error.message;
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function initMobileSession() {
+    $('#mobileLoginForm').addEventListener('submit', (event) => {
+        event.preventDefault();
+        const nickname = $('#loginNickname').value.trim();
+        const pin = $('#loginPin').value.trim();
+        if (!nickname || !pin) {
+            $('#loginMessage').textContent = 'กรุณาระบุชื่อผู้ใช้งานและรหัส PIN';
+            return;
+        }
+        authenticate('login', { nickname, pin });
+    });
+    $('#retryMobileSession').onclick = () => authenticate('me');
+    $('#mobileLogout').onclick = logout;
+    document.querySelectorAll('[data-account]').forEach(button => {
+        button.onclick = () => {
+            if (!auth) return;
+            $('#accountMessage').textContent = '';
+            $('#accountDialog').showModal();
+        };
+    });
+
+    window.addEventListener('online', () => {
+        netOk = true;
+        if (auth) { loadData(); flushQueue(); }
+        else if (!$('#retryMobileSession').hidden) authenticate('me');
+    });
+    window.addEventListener('offline', () => { netOk = false; updateSyncPill(); });
+    setInterval(loadData, 3000);
+    setInterval(flushQueue, 5000);
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/mobile/sw.js', { scope: '/mobile' }).catch(() => {});
+    authenticate('me');
+}
 
 window.toggleGroup = (groupId) => {
     if (collapsedGroups.has(groupId)) collapsedGroups.delete(groupId);
@@ -126,39 +283,38 @@ window.toggleGroup = (groupId) => {
 };
 
 window.openZone = (selectedZone) => {
+    if (!auth) return;
     document.querySelectorAll('[data-area]').forEach(row => {
         row.classList.toggle('is-recent', row.dataset.area === selectedZone);
     });
     if (selectedZone === 'back') {
-        $("#menuScreen").style.display = "none";
-        $("#backSubMenuScreen").style.display = "flex";
+        showScreen('backSubMenuScreen');
         zone = "menu_back";
         return;
     }
     if (selectedZone === 'front') {
-        $("#menuScreen").style.display = "none";
-        $("#frontSubMenuScreen").style.display = "flex";
+        showScreen('frontSubMenuScreen');
         zone = "menu_front";
         return;
     }
     zone = selectedZone;
-    $("#menuScreen").style.display = "none";
-    $("#appScreen").style.display = "block";
+    showScreen('appScreen');
     const titles = {booth: "Booth", main: "MAIN"};
     $("#zoneTitle").innerText = titles[zone];
     render();
 };
 
 window.openBackSubZone = (subZone) => {
+    if (!auth) return;
     zone = subZone;
-    $("#backSubMenuScreen").style.display = "none";
-    $("#appScreen").style.display = "block";
+    showScreen('appScreen');
     const titles = {back_syrup: "Syrup & CO2", back_component: "Component", back_daily: "Daily"};
     $("#zoneTitle").innerText = titles[zone];
     render();
 };
 
 window.openFrontSubZone = (val) => {
+    if (!auth) return;
     if (val === 'show') {
         zone = 'front_show';
         $("#zoneTitle").innerText = "ตัวโชว์ (หน้าร้าน)";
@@ -167,43 +323,39 @@ window.openFrontSubZone = (val) => {
         currentMachine = val;
         $("#zoneTitle").innerText = `หน้าร้าน - C${val}`;
     }
-    $("#frontSubMenuScreen").style.display = "none";
-    $("#appScreen").style.display = "block";
+    showScreen('appScreen');
     render();
 };
 
 window.goBackMenu = () => {
     if (zone.startsWith('back_')) {
-        $("#appScreen").style.display = "none";
-        $("#backSubMenuScreen").style.display = "flex";
+        showScreen('backSubMenuScreen');
         zone = "menu_back";
     } else if (zone === 'front' || zone === 'front_show') {
-        $("#appScreen").style.display = "none";
-        $("#frontSubMenuScreen").style.display = "flex";
+        showScreen('frontSubMenuScreen');
         zone = "menu_front";
     } else {
-        $("#appScreen").style.display = "none";
-        $("#menuScreen").style.display = "flex";
+        showScreen('menuScreen');
         zone = "menu";
     }
 };
 
 window.goBackToMainMenu = () => {
-    $("#backSubMenuScreen").style.display = "none";
-    $("#frontSubMenuScreen").style.display = "none";
-    $("#menuScreen").style.display = "flex";
+    showScreen('menuScreen');
     zone = "menu";
 };
 
 async function loadData() {
-    if (!auth) return;
+    const session = auth;
+    if (!session) return;
     try {
         const data = await api('read');
+        if (auth !== session) return;
         state.groups = data.groups;
-        LS.set('sf_cache', { groups: data.groups, at: Date.now() });
+        LS.set(cacheKey(session.queueOwner), { groups: data.groups });
         applyQueueToState();
         if (!isEditingField && !zone.startsWith('menu')) render();
-    } catch(e) { /* ออฟไลน์: ใช้ข้อมูลล่าสุดในเครื่องต่อ */ }
+    } catch { /* ใช้ข้อมูลล่าสุดของเซสชันที่ยืนยันแล้วเมื่อออฟไลน์ */ }
 }
 
 /** โซนปัจจุบันสำหรับสถานะยืนยัน (หน้าร้านแยกตามเครื่อง) */
@@ -230,6 +382,7 @@ function applyConfirm(id, zk, on) {
 }
 
 function updateDB(id, field, value) {
+    if (!auth) return;
     let val = parseFloat(value) || 0;
     if(val < 0) val = 0;
     val = Math.round(val * 10000) / 10000;
@@ -292,7 +445,7 @@ window.setStatusFilter = (f) => { statusFilter = f; render(); window.scrollTo({ 
 
 let renderedGroups = '';
 function render() {
-    if (zone.startsWith('menu')) return;
+    if (!auth || zone.startsWith('menu')) return;
 
     const root = $("#groups");
     let groupsHtml = '';
@@ -399,7 +552,7 @@ function render() {
 
     if (!groupsHtml) {
         if (q) groupsHtml = `<div class="empty">ไม่พบสินค้าที่ค้นหา</div>`;
-        else if (zoneTotal === 0) groupsHtml = `<div class="empty">ยังไม่มีสินค้าในหมวดนี้ แตะ “เพิ่ม” เพื่อเพิ่มสินค้า</div>`;
+        else if (zoneTotal === 0) groupsHtml = `<div class="empty">ยังไม่มีสินค้าในหมวดนี้${canManageProducts() ? ' แตะ “เพิ่มสินค้า” เพื่อเพิ่มรายการ' : ''}</div>`;
         else if (statusFilter === 'todo') groupsHtml = `<div class="all-done">${ICON_CHECK}<h4>นับครบทุกรายการแล้ว</h4><p>ยืนยันแล้ว ${zoneDone} จาก ${zoneTotal} รายการ</p><button class="utility-btn" onclick="setStatusFilter('all')">ดูรายการทั้งหมด</button></div>`;
         else if (statusFilter === 'done') groupsHtml = `<div class="empty">ยังไม่มีรายการที่ยืนยัน</div>`;
     }
@@ -414,6 +567,7 @@ function render() {
 
 window.adj = (id, field, d) => { let current = 0; state.groups.forEach(g => g.items.forEach(i => { if(i.id===id) { if(field === 'back_box') current = i.zones.back.boxQty; else if(field === 'back_piece') current = i.zones.back.pieceQty; }})); updateDB(id, field, current + d); render(); };
 window.confirmItem = (id) => {
+    if (!auth) return;
     const p = findItem(id); if (!p) return;
     const zk = zoneKey(); const nowConfirmed = !isConfirmed(p);
     applyConfirm(id, zk, nowConfirmed);
@@ -431,12 +585,12 @@ $("#q").onblur = () => { isEditingField = false; };
 const CALC_CONFIG = { 'syrup10': { title: "Syrup 10 ลิตร", tare: 0.6, net: 12.0, unit: "กล่อง" }, 'syrup20': { title: "Syrup 20 ลิตร", tare: 0.82, net: 25.0, unit: "กล่อง" }, 'co2': { title: "CO2 (ถัง 9กก.)", tare: 11.5, net: 9.5, unit: "ถัง" }, 'fuze': { title: "Fuze Tea (10Kg)", tare: 0.6, net: 10.0, unit: "กล่อง" }, 'corn': { title: "Corn Chip", unit: "หน่วย (Each)" } };
 function detectType(name) { const n = name.toLowerCase(); if ((n.includes('corn') || n.includes('popcorn')) && !n.includes('oil')) return 'corn'; if (n.includes('co2')) return 'co2'; if (n.includes('fuze')) return 'fuze'; if (n.includes('syrup') || n.includes('fanta') || n.includes('coke') || n.includes('sprite') || n.includes('10l') || n.includes('20l')) return (n.includes('20l') || n.includes('20 l')) ? 'syrup20' : 'syrup10'; return null; }
 
-window.openSmartEdit = (id, field, currentVal, name) => { name = name ?? (findItem(id)?.name || ''); isEditingField = true; currentEdit = { id, field }; const type = detectType(name); $("#modalTitle").innerText = name; $("#smartModal").style.display = 'flex'; const content = $("#modalContent"); content.innerHTML = ""; if (type) { const cfg = CALC_CONFIG[type]; if(type === 'corn') { content.innerHTML = `<div class="calc-panel two"><div><label>ถาด (× 0.4)</label><input id="inp-tray" type="number" inputmode="decimal" step="any" placeholder="0" oninput="runMobileCalc('${type}')"></div><div><label>ถุง (× 1)</label><input id="inp-bag" type="number" inputmode="decimal" step="any" placeholder="0" oninput="runMobileCalc('${type}')"></div></div>`; } else { content.innerHTML = `<div class="calc-panel"><label>น้ำหนักที่ชั่งได้ (กก.) → แปลงเป็น${cfg.unit}</label><input id="inp-weight" type="number" step="any" placeholder="0.00" inputmode="decimal" oninput="runMobileCalc('${type}')"></div>`; } } content.innerHTML += `<div class="calc-result-box" onclick="focusHugeInput()"><div class="calc-result-unit">จำนวนที่นับได้ (แตะเพื่อแก้)</div><input id="inp-final" type="number" step="any" class="calc-input-huge" value="${currentVal}" inputmode="decimal" autofocus><div class="calc-result-unit u">${type ? CALC_CONFIG[type].unit : 'ชิ้น'}</div></div>`; setTimeout(() => { const input = document.getElementById("inp-final"); if(input.value === '0') input.value = ''; input.focus(); }, 50); };
+window.openSmartEdit = (id, field, currentVal, name) => { if (!auth) return; name = name ?? (findItem(id)?.name || ''); isEditingField = true; currentEdit = { id, field }; const type = detectType(name); $("#modalTitle").innerText = name; $("#smartModal").style.display = 'flex'; const content = $("#modalContent"); content.innerHTML = ""; if (type) { const cfg = CALC_CONFIG[type]; if(type === 'corn') { content.innerHTML = `<div class="calc-panel two"><div><label>ถาด (× 0.4)</label><input id="inp-tray" type="number" inputmode="decimal" step="any" placeholder="0" oninput="runMobileCalc('${type}')"></div><div><label>ถุง (× 1)</label><input id="inp-bag" type="number" inputmode="decimal" step="any" placeholder="0" oninput="runMobileCalc('${type}')"></div></div>`; } else { content.innerHTML = `<div class="calc-panel"><label>น้ำหนักที่ชั่งได้ (กก.) → แปลงเป็น${cfg.unit}</label><input id="inp-weight" type="number" step="any" placeholder="0.00" inputmode="decimal" oninput="runMobileCalc('${type}')"></div>`; } } content.innerHTML += `<div class="calc-result-box" onclick="focusHugeInput()"><div class="calc-result-unit">จำนวนที่นับได้ (แตะเพื่อแก้)</div><input id="inp-final" type="number" step="any" class="calc-input-huge" value="${currentVal}" inputmode="decimal" autofocus><div class="calc-result-unit u">${type ? CALC_CONFIG[type].unit : 'ชิ้น'}</div></div>`; setTimeout(() => { const input = document.getElementById("inp-final"); if (!input || !currentEdit) return; if(input.value === '0') input.value = ''; input.focus(); }, 50); };
 window.focusHugeInput = () => { const i = document.getElementById("inp-final"); if(i) { if(i.value === '0') i.value = ''; i.focus(); } };
 window.runMobileCalc = (type) => { let res = 0; if(type === 'corn') { const t = parseFloat($("#inp-tray").value)||0; const b = parseFloat($("#inp-bag").value)||0; res = (t * 0.4) + b; } else { const w = parseFloat($("#inp-weight").value)||0; const cfg = CALC_CONFIG[type]; if(w > cfg.tare) res = (w - cfg.tare) / cfg.net; } $("#inp-final").value = res > 0 ? res.toFixed(4) : 0; };
 window.clearAllInputs = () => { const inputs = ["inp-weight", "inp-tray", "inp-bag"]; inputs.forEach(id => { const el = document.getElementById(id); if(el) el.value = ""; }); const final = document.getElementById("inp-final"); if(final) { final.value = ""; final.focus(); } };
-window.saveSmartValue = () => { const finalVal = parseFloat($("#inp-final").value) || 0; if(!isNaN(finalVal)) { updateDB(currentEdit.id, currentEdit.field, finalVal); isEditingField = false; render(); closeSmartModal(); } };
-window.closeSmartModal = () => { isEditingField = false; $("#smartModal").style.display = 'none'; };
+window.saveSmartValue = () => { if (!auth || !currentEdit) return; const finalVal = parseFloat($("#inp-final").value) || 0; if(!isNaN(finalVal)) { updateDB(currentEdit.id, currentEdit.field, finalVal); isEditingField = false; render(); closeSmartModal(); } };
+window.closeSmartModal = () => { currentEdit = null; isEditingField = false; $("#smartModal").style.display = 'none'; };
 
 // ==========================================
 // 🔥 ระบบเพิ่มสินค้าใหม่ + แสกนบาร์โค้ด
@@ -445,10 +599,9 @@ let html5QrcodeScanner = null;
 let scanTarget = 'search'; // เก็บสถานะว่าแสกนเพื่อค้นหา หรือ แสกนเพื่อผูกบาร์โค้ด
 
 window.openAddProductModal = () => {
+    if (!canManageProducts()) return;
     if (!netOk || navigator.onLine === false) return alert('เพิ่มสินค้าต้องต่ออินเทอร์เน็ตก่อนครับ');
     isEditingField = true;
-    $("#adminPwField").style.display = auth?.role === 'admin' ? 'none' : 'block';
-    $("#new_admin_pw").value = '';
     $("#addProductModal").style.display = 'flex';
     
     let defaultGroup = "General";
@@ -466,33 +619,35 @@ window.closeAddProductModal = () => {
 };
 
 window.saveNewProduct = async () => {
+    if (!canManageProducts()) return;
+    const session = auth;
     const g = $("#new_group").value.trim() || "General";
     const n = $("#new_name").value.trim();
     const s = $("#new_sku").value.trim() || "-";
     const u = parseFloat($("#new_unit").value) || 1;
-    const pw = $("#new_admin_pw").value;
 
     if(!n) return alert("กรุณาระบุชื่อสินค้าครับ");
-    if(auth?.role !== 'admin' && !pw) return alert("กรุณาให้แอดมินใส่รหัสยืนยันครับ");
 
     showLoading();
     try {
         const body = { id: 'p_' + Date.now(), group_name: g, name: n, sku: s, unit_per_box: u };
-        if (auth?.role !== 'admin') body.admin_password = pw;
         await api('create', body);
+        if (auth !== session) return;
         showToast("เพิ่มสินค้าสำเร็จ ✅");
         closeAddProductModal();
-        $("#new_name").value = ""; $("#new_sku").value = ""; $("#new_admin_pw").value = "";
+        $("#new_name").value = ""; $("#new_sku").value = "";
         await loadData();
         render();
     } catch(e) {
-        alert(e.status === 0 ? "เชื่อมต่อเซิร์ฟเวอร์ไม่ได้" : e.message);
+        if (auth === session) alert(e.message);
+    } finally {
+        hideLoading();
     }
-    hideLoading();
 };
 
 // 🔥 ฟังก์ชันเปิดกล้องแสกน
 window.startScan = (target = 'search') => {
+    if (!auth || (target === 'sku' && !canManageProducts())) return;
     if (typeof Html5QrcodeScanner !== 'function') {
         showToast('สแกนบาร์โค้ดไม่ได้ ลองใหม่หรือพิมพ์บาร์โค้ด');
         return;
@@ -523,7 +678,7 @@ window.closeScan = () => {
     isEditingField = false;
     $("#scanModal").style.display = 'none';
     if (html5QrcodeScanner) {
-        html5QrcodeScanner.clear();
+        html5QrcodeScanner.clear().catch(() => {});
         html5QrcodeScanner = null;
     }
 };
@@ -590,6 +745,9 @@ window.closeScan = () => {
 
     // ประมวลผลคำสั่งที่ได้จาก AI แล้วอัปเดตลงระบบทันที
     async function executeAiCommand(spokenText, uiStatus) {
+        const session = auth;
+        if (!session) return;
+        const requestedZone = zoneKey();
         const products = getItemsForAI();
         if (!products.length) {
             showToast('ยังไม่มีข้อมูลสินค้าในระบบ');
@@ -601,7 +759,8 @@ window.closeScan = () => {
         try {
             const res = await fetch('/api/ai-stock', {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 'Content-Type': 'application/json', 'X-SF-Queue-Owner': session.queueOwner },
+                credentials: 'same-origin',
                 body: JSON.stringify({
                     text: spokenText,
                     zone: zone,
@@ -609,7 +768,17 @@ window.closeScan = () => {
                 })
             });
 
+            if (auth !== session) return;
             const data = await res.json();
+            if (auth !== session) return;
+            if (res.status === 401) {
+                requireLogin(data.msg || data.error);
+                return;
+            }
+            if (zoneKey() !== requestedZone) {
+                uiStatus('พื้นที่นับเปลี่ยนแล้ว กรุณาส่งคำสั่งใหม่ในพื้นที่ที่ต้องการ');
+                return;
+            }
             if (!res.ok || !data.items || data.items.length === 0) {
                 uiStatus('ไม่พบสินค้าที่ตรงกับคำสั่ง');
                 return;
@@ -678,6 +847,7 @@ window.closeScan = () => {
 
     document.querySelectorAll('.voice-toggle').forEach(button => {
         button.onclick = () => {
+            if (!auth) return;
             command.value = '';
             setStatus('');
             dialog.showModal();
@@ -727,3 +897,5 @@ window.closeScan = () => {
 
     dialog.addEventListener('close', () => recognition?.abort());
 })();
+
+initMobileSession();
