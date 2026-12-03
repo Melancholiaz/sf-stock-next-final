@@ -155,7 +155,7 @@ function renderTable() {
             const total = parseFloat((c1 + c2 + mShow + c3).toFixed(4));
 
             const calcType = detectProductType(item.name);
-            let calcBtn = (calcType && !isHistoryMode) ? `<button type="button" class="btn-calc-tiny" onclick="openAutoCalc('${item.id}', '${calcType}', 'main')" title="คำนวณ ${esc(item.name)}">🧮</button>` : '';
+            const calcBtn = (calcType && !isHistoryMode) ? `<button type="button" class="btn-calc-tiny" onclick="openAutoCalc('${item.id}', '${calcType}', 'main')" title="คำนวณ ${esc(item.name)}" aria-label="คำนวณ ${esc(item.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8m-8 5h2m4 0h2m-8 4h2m4 0h2"/></svg></button>` : '';
 
             let compareHtml = '';
             if (state.isComparing && item.compare) { 
@@ -300,7 +300,7 @@ function renderDashboard(h){
     document.getElementById('dash-total-current').innerText=t[t.length-1];
     const ctx=document.getElementById('stockChart').getContext('2d');
     if(myChart) myChart.destroy();
-    myChart=new Chart(ctx,{type:'line',data:{labels:l,datasets:[{label:'ยอดสต็อกรวม',data:t,borderColor:'#1B63AF',backgroundColor:'rgba(27,99,175,0.10)',fill:true,pointBackgroundColor:'#1B63AF',pointRadius:4,borderWidth:2.5,tension:0.35}]},options:{maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{grid:{color:'#E1E8F1'}}}}});
+    myChart=new Chart(ctx,{type:'line',data:{labels:l,datasets:[{label:'ยอดสต็อกรวม',data:t,borderColor:'#0F3987',backgroundColor:'rgba(53,180,215,0.13)',fill:true,pointBackgroundColor:'#0087BA',pointRadius:4,borderWidth:2.5,tension:0.35}]},options:{maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{grid:{color:'#E1E8F1'}}}}});
 }
 
 function exportExactExcel() {
