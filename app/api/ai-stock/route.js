@@ -1,10 +1,18 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
+import { getSessionUser, matchesSession } from '../../../lib/auth.mjs';
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || '');
 
 export async function POST(req) {
   try {
+    const user = await getSessionUser(req);
+    if (!user || !matchesSession(req, user)) {
+      return NextResponse.json(
+        { status: 'error', msg: 'กรุณาเข้าสู่ระบบอีกครั้ง', need_login: true },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
     const { text, zone, productList } = await req.json();
 
     if (!text) {
