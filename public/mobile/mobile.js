@@ -117,7 +117,7 @@ if (cached?.groups) { state.groups = cached.groups; applyQueueToState(); }
 showUser(); showScreen('menuScreen'); showLoading(); loadData().then(() => { hideLoading(); flushQueue(); });
 updateSyncPill();
 setInterval(loadData, 3000);
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/mobile/sw.js', { scope: '/mobile/' }).catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/mobile/sw.js', { scope: '/mobile' }).catch(() => {});
 
 window.toggleGroup = (groupId) => {
     if (collapsedGroups.has(groupId)) collapsedGroups.delete(groupId);
@@ -126,6 +126,9 @@ window.toggleGroup = (groupId) => {
 };
 
 window.openZone = (selectedZone) => {
+    document.querySelectorAll('[data-area]').forEach(row => {
+        row.classList.toggle('is-recent', row.dataset.area === selectedZone);
+    });
     if (selectedZone === 'back') {
         $("#menuScreen").style.display = "none";
         $("#backSubMenuScreen").style.display = "flex";
@@ -150,7 +153,7 @@ window.openBackSubZone = (subZone) => {
     zone = subZone;
     $("#backSubMenuScreen").style.display = "none";
     $("#appScreen").style.display = "block";
-    const titles = {back_syrup: "Syrup & CO2", back_component: "ComponenT", back_daily: "DAILY"};
+    const titles = {back_syrup: "Syrup & CO2", back_component: "Component", back_daily: "Daily"};
     $("#zoneTitle").innerText = titles[zone];
     render();
 };
@@ -234,14 +237,45 @@ function updateDB(id, field, value) {
     enqueue({ key: `u:${id}:${field}`, action: 'update', body: { id, field, value: val } });
 }
 
-// ---------- ตัวช่วยสร้าง HTML (หน้าตาเท่านั้น) ----------
-const ICON_CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M5 12l5 5L20 7"/></svg>`;
-const stepperRow = (p, field, label, qty) => `<div class="step-row"><span class="lbl">${label}</span><div class="stepper"><button class="minus" onclick="adj('${p.id}','${field}',-1)" aria-label="ลด">−</button><div class="val" onclick="openSmartEdit('${p.id}', '${field}', ${qty})">${qty}</div><button class="plus" onclick="adj('${p.id}','${field}',1)" aria-label="เพิ่ม">+</button></div></div>`;
-const confirmBtn = (p) => isConfirmed(p)
-    ? `<button class="confirm-btn done" onclick="confirmItem('${p.id}')">${ICON_CHECK}บันทึกแล้ว</button>`
-    : `<button class="confirm-btn" onclick="confirmItem('${p.id}')">แตะเพื่อยืนยัน</button>`;
-const cardHtml = (p, totalDisplay, contentHtml) => `<article class="card ${isConfirmed(p)?'confirmed':''}"><div class="card-head"><div class="card-name">${esc(p.name)}${p.sku && p.sku!=='-' ? `<span class="card-sku">${esc(p.sku)}</span>` : ''}</div><div class="total-pill">${totalDisplay}</div></div><div class="card-body">${contentHtml}${confirmBtn(p)}</div></article>`;
-const soloInput = (p, label, field, value) => `<div class="solo"><span>${label}</span><input type="number" inputmode="decimal" step="any" value="${value}" onfocus="isEditingField = true" onblur="isEditingField = false" onchange="updateDB('${p.id}', '${field}', this.value)"></div>`;
+const ICON_CHECK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>`;
+
+function stepperRow(p, field, label, qty) {
+    const description = esc(`${label} ${p.name}`);
+    return `<div class="step-row">
+        <span class="lbl">${label}</span>
+        <div class="stepper">
+            <button class="minus" data-control="${p.id}-${field}-minus" onclick="adj('${p.id}', '${field}', -1)" aria-label="ลด ${description}">−</button>
+            <button class="val" data-control="${p.id}-${field}-value" onclick="openSmartEdit('${p.id}', '${field}', ${qty})" aria-label="แก้จำนวน ${description} (${qty})" title="${qty}">${qty}</button>
+            <button class="plus" data-control="${p.id}-${field}-plus" onclick="adj('${p.id}', '${field}', 1)" aria-label="เพิ่ม ${description}">+</button>
+        </div>
+    </div>`;
+}
+
+function countRow(p, total, controls, totalLabel = 'รวม') {
+    const confirmed = isConfirmed(p);
+    return `<div class="count-row${confirmed ? ' confirmed' : ''}" role="listitem">
+        <div class="product-name">${esc(p.name)}${p.sku && p.sku !== '-' ? `<span class="product-sku">${esc(p.sku)}</span>` : ''}</div>
+        <div class="row-total">${totalLabel}<strong>${total}</strong></div>
+        <div class="row-controls">${controls}</div>
+        <button class="confirm-btn${confirmed ? ' done' : ''}" data-control="${p.id}-confirm" onclick="confirmItem('${p.id}')" aria-pressed="${confirmed}" aria-label="ยืนยันการนับ ${esc(p.name)}">${confirmed ? `${ICON_CHECK}นับแล้ว` : 'ยืนยัน'}</button>
+    </div>`;
+}
+
+function countInput(p, label, field, value, variant = '') {
+    return `<label class="count-input ${variant}"><span>${label}</span>
+        <input type="number" inputmode="decimal" step="any" aria-label="${esc(`${label} ${p.name}`)}" value="${value}" onfocus="isEditingField = true" onblur="isEditingField = false" onchange="updateDB('${p.id}', '${field}', this.value)">
+    </label>`;
+}
+
+function stockGroup(g, total, done, rows) {
+    const collapsed = collapsedGroups.has(g.id);
+    return `<section class="stock-group">
+        <button class="grp-head" data-control="group-${g.id}" aria-expanded="${!collapsed}" aria-controls="group-${g.id}" onclick="toggleGroup('${g.id}')">
+            <span class="name">${esc(g.name)}</span><span class="meta">${done}/${total}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></span>
+        </button>
+        <div id="group-${g.id}" class="count-list" role="list"${collapsed ? ' hidden' : ''}>${rows}</div>
+    </section>`;
+}
 
 // ---------- ความคืบหน้า + ตัวกรองสถานะ (แสดงผลเท่านั้น) ----------
 function updateProgress(total, done) {
@@ -252,14 +286,16 @@ function updateProgress(total, done) {
     const fill = document.getElementById('progressFill'); if (fill) fill.style.width = pct + '%';
     set('progressText', total ? (done === total ? 'ครบแล้ว' : `${pct}%`) : '–');
     const box = document.getElementById('progressBox'); if (box) box.classList.toggle('complete', total > 0 && done === total);
-    document.querySelectorAll('.chip').forEach(c => { const on = c.dataset.f === statusFilter; c.classList.toggle('on', on); c.setAttribute('aria-selected', on); });
+    document.querySelectorAll('.chip').forEach(c => { const on = c.dataset.f === statusFilter; c.classList.toggle('on', on); c.setAttribute('aria-pressed', on); });
 }
 window.setStatusFilter = (f) => { statusFilter = f; render(); window.scrollTo({ top: 0 }); };
 
+let renderedGroups = '';
 function render() {
     if (zone.startsWith('menu')) return;
 
-    const root = $("#groups"); root.innerHTML = "";
+    const root = $("#groups");
+    let groupsHtml = '';
     const q = query.trim().toLowerCase();
     let flatItemsForComponent = [];
     let zoneTotal = 0, zoneDone = 0;
@@ -311,60 +347,68 @@ function render() {
         const html = itemsToRender.map(p => {
             let contentHtml = '';
             let totalDisplay = 0;
+            let totalLabel = 'รวม';
 
             if (zone.startsWith('back_')) {
                 const totalBack = (p.zones.back.boxQty * p.unitPerBox) + p.zones.back.pieceQty;
                 totalDisplay = parseFloat(totalBack.toFixed(4));
-                contentHtml = stepperRow(p, 'back_box', 'ลัง', p.zones.back.boxQty) + stepperRow(p, 'back_piece', 'เศษ', p.zones.back.pieceQty);
+                contentHtml = `<div class="count-controls">${stepperRow(p, 'back_box', 'ลัง', p.zones.back.boxQty)}${stepperRow(p, 'back_piece', 'เศษ', p.zones.back.pieceQty)}</div>`;
             } 
             else if (zone === 'front') {
                 const fgOpen = p.fg_open || 0; const fgAdd = p.fg_add || 0;
                 const m1 = p.zones.front?.m1 || 0; const m2 = p.zones.front?.m2 || 0; const m3 = p.zones.front?.m3 || 0; const mShow = p.zones.front?.show || 0;
                 totalDisplay = parseFloat((m1 + m2 + m3 + mShow).toFixed(4)); 
                 const currentMachineQty = p.zones.front?.['m' + currentMachine] || 0;
+                totalLabel = 'CLOSE รวม';
                 contentHtml = `<div class="fg-grid">
-                    <div class="fg-cell"><span>OPEN</span><input type="number" inputmode="decimal" step="any" value="${fgOpen}" onfocus="isEditingField = true" onblur="isEditingField = false" onchange="updateDB('${p.id}', 'fg_open', this.value)"></div>
-                    <div class="fg-cell"><span>ADD</span><input type="number" inputmode="decimal" step="any" value="${fgAdd}" onfocus="isEditingField = true" onblur="isEditingField = false" onchange="updateDB('${p.id}', 'fg_add', this.value)"></div>
-                    <div class="fg-cell machine"><span>C${currentMachine}</span><input type="number" inputmode="decimal" step="any" value="${currentMachineQty}" onfocus="isEditingField = true" onblur="isEditingField = false" onchange="updateDB('${p.id}', 'front_${currentMachine}', this.value)"></div>
-                </div><div class="fg-sum">ยอด CLOSE รวม <b>${totalDisplay}</b></div>`;
+                    ${countInput(p, 'OPEN', 'fg_open', fgOpen)}
+                    ${countInput(p, 'ADD', 'fg_add', fgAdd)}
+                    ${countInput(p, `C${currentMachine}`, `front_${currentMachine}`, currentMachineQty, 'machine')}
+                </div>`;
             } 
             else if (zone === 'front_show') {
                 totalDisplay = p.zones.front?.show || 0;
-                contentHtml = soloInput(p, 'จำนวนตัวโชว์', 'front_show', totalDisplay);
+                contentHtml = countInput(p, 'จำนวนตัวโชว์', 'front_show', totalDisplay, 'solo');
             }
             else if (zone === 'booth') {
                 totalDisplay = p.booth || 0;
-                contentHtml = soloInput(p, 'จำนวนใน Booth', 'booth', totalDisplay);
+                contentHtml = countInput(p, 'จำนวนใน Booth', 'booth', totalDisplay, 'solo');
             } 
             else if (zone === 'main') {
                 totalDisplay = p.main || 0;
-                contentHtml = soloInput(p, 'จำนวนใน MAIN', 'main', totalDisplay);
+                contentHtml = countInput(p, 'จำนวนใน MAIN', 'main', totalDisplay, 'solo');
             }
 
-            return cardHtml(p, totalDisplay, contentHtml);
+            return countRow(p, totalDisplay, contentHtml, totalLabel);
         }).join('');
 
-        const isCollapsed = collapsedGroups.has(g.id);
-        const displayStyle = isCollapsed ? 'none' : 'block';
-        root.innerHTML += `<div class="grp-head ${isCollapsed ? 'collapsed' : ''}" onclick="toggleGroup('${g.id}')"><span class="name">${esc(g.name)}</span><span class="meta">${groupDone === groupTotal ? '✓ ครบ' : 'เหลือ ' + (groupTotal - groupDone)} · ${groupDone}/${groupTotal}<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg></span></div><div style="display: ${displayStyle};">${html}</div>`;
+        groupsHtml += stockGroup(g, groupTotal, groupDone, html);
     });
 
     if (zone === 'back_component' && flatItemsForComponent.length > 0) {
         const flatHtml = flatItemsForComponent.map(p => {
             const totalBack = (p.zones.back.boxQty * p.unitPerBox) + p.zones.back.pieceQty;
             const totalDisplay = parseFloat(totalBack.toFixed(4));
-            return cardHtml(p, totalDisplay, stepperRow(p, 'back_box', 'Store Daily', p.zones.back.boxQty) + stepperRow(p, 'back_piece', 'ชั่งกิโล (เศษ)', p.zones.back.pieceQty));
+            const controls = `<div class="count-controls">${stepperRow(p, 'back_box', 'Store Daily', p.zones.back.boxQty)}${stepperRow(p, 'back_piece', 'ชั่งกิโล (เศษ)', p.zones.back.pieceQty)}</div>`;
+            return countRow(p, totalDisplay, controls);
         }).join('');
-        root.innerHTML = '<div style="height:12px"></div>' + flatHtml;
+        groupsHtml = stockGroup({ id: 'component-stock', name: 'Component' }, zoneTotal, zoneDone, flatHtml);
     }
 
     updateProgress(zoneTotal, zoneDone);
 
-    if (!root.innerHTML) {
-        if (q) root.innerHTML = `<div class="empty">ไม่พบสินค้าที่ค้นหา</div>`;
-        else if (zoneTotal === 0) root.innerHTML = `<div class="empty">ยังไม่มีสินค้าในหมวดนี้ — แตะ "เพิ่ม" ด้านบนเพื่อเพิ่มสินค้า</div>`;
-        else if (statusFilter === 'todo') root.innerHTML = `<div class="all-done"><div class="big">${ICON_CHECK}</div><h4>นับครบทุกรายการแล้ว</h4><p>ยืนยันแล้ว ${zoneDone} จาก ${zoneTotal} รายการ</p><button onclick="setStatusFilter('all')">ดูรายการทั้งหมด</button></div>`;
-        else if (statusFilter === 'done') root.innerHTML = `<div class="empty">ยังไม่มีรายการที่ยืนยัน</div>`;
+    if (!groupsHtml) {
+        if (q) groupsHtml = `<div class="empty">ไม่พบสินค้าที่ค้นหา</div>`;
+        else if (zoneTotal === 0) groupsHtml = `<div class="empty">ยังไม่มีสินค้าในหมวดนี้ แตะ “เพิ่ม” เพื่อเพิ่มสินค้า</div>`;
+        else if (statusFilter === 'todo') groupsHtml = `<div class="all-done">${ICON_CHECK}<h4>นับครบทุกรายการแล้ว</h4><p>ยืนยันแล้ว ${zoneDone} จาก ${zoneTotal} รายการ</p><button class="utility-btn" onclick="setStatusFilter('all')">ดูรายการทั้งหมด</button></div>`;
+        else if (statusFilter === 'done') groupsHtml = `<div class="empty">ยังไม่มีรายการที่ยืนยัน</div>`;
+    }
+
+    if (groupsHtml !== renderedGroups) {
+        const focused = document.activeElement.dataset.control;
+        root.innerHTML = groupsHtml;
+        renderedGroups = groupsHtml;
+        if (focused) root.querySelector(`[data-control="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
     }
 }
 
@@ -376,7 +420,7 @@ window.confirmItem = (id) => {
     enqueue({ key: `c:${id}:${zk}`, action: 'confirm', body: { id, zone: zk, value: nowConfirmed ? 1 : 0 } });
     render();
     const left = lastCounts.total - lastCounts.done;
-    showToast(!nowConfirmed ? "ยกเลิกการยืนยันแล้ว" : (left === 0 ? "นับครบทุกรายการแล้ว ✅" : `ยืนยันแล้ว · เหลืออีก ${left} รายการ`));
+    showToast(!nowConfirmed ? "ยกเลิกการยืนยันแล้ว" : (left === 0 ? "นับครบทุกรายการแล้ว" : `ยืนยันแล้ว · เหลืออีก ${left} รายการ`));
 };
 function showToast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("is-show"); setTimeout(() => t.classList.remove("is-show"), 1500); }
 
@@ -449,6 +493,10 @@ window.saveNewProduct = async () => {
 
 // 🔥 ฟังก์ชันเปิดกล้องแสกน
 window.startScan = (target = 'search') => {
+    if (typeof Html5QrcodeScanner !== 'function') {
+        showToast('สแกนบาร์โค้ดไม่ได้ ลองใหม่หรือพิมพ์บาร์โค้ด');
+        return;
+    }
     scanTarget = target;
     isEditingField = true;
     $("#scanModal").style.display = 'flex';
@@ -548,7 +596,7 @@ window.closeScan = () => {
             return;
         }
 
-        uiStatus('🤖 AI กำลังวิเคราะห์: "' + spokenText + '"...');
+        uiStatus('กำลังประมวลผลคำสั่ง…');
 
         try {
             const res = await fetch('/api/ai-stock', {
@@ -563,7 +611,7 @@ window.closeScan = () => {
 
             const data = await res.json();
             if (!res.ok || !data.items || data.items.length === 0) {
-                uiStatus('❌ ไม่พบสินค้าที่ตรงกับคำพูด ลองพูดใหม่อีกครั้งครับ');
+                uiStatus('ไม่พบสินค้าที่ตรงกับคำสั่ง');
                 return;
             }
 
@@ -608,285 +656,74 @@ window.closeScan = () => {
 
             if (updatedCount > 0) {
                 render();
-                uiStatus('✅ ' + (data.summary || `อัปเดตสำเร็จ ${updatedCount} รายการ`));
-                showToast(data.summary || `อัปเดตแล้ว ${updatedCount} รายการ ✅`);
+                uiStatus(data.summary || `อัปเดตแล้ว ${updatedCount} รายการ`);
+                showToast(data.summary || `อัปเดตแล้ว ${updatedCount} รายการ`);
             } else {
-                uiStatus('❌ หาชื่อสินค้าไม่เจอในหมวดนี้ครับ');
+                uiStatus('ไม่พบสินค้าในหมวดนี้');
             }
         } catch (err) {
-            uiStatus('❌ เชื่อมต่อ AI ไม่สำเร็จ (ต้องต่อเน็ตเพื่อใช้ AI)');
+            uiStatus('ส่งคำสั่งไม่สำเร็จ ตรวจสอบการเชื่อมต่อแล้วลองอีกครั้ง');
         }
     }
 
-    // สร้างปุ่มลอยบนหน้าจอมือถือ
-    function mountVoiceUI() {
-        if (document.getElementById('sf-ai-voice-bar')) return;
+    const dialog = $('#voiceDialog');
+    const command = $('#voiceCommand');
+    const status = $('#voiceStatus');
+    const mic = $('#voiceMic');
+    const submit = $('#voiceForm button[type="submit"]');
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition;
 
-        const bar = document.createElement('div');
-        bar.id = 'sf-ai-voice-bar';
-        bar.style.cssText = `
-            position: fixed;
-            bottom: 16px;
-            right: 16px;
-            left: 16px;
-            z-index: 9999;
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-            pointer-events: none;
-            font-family: inherit;
-        `;
+    const setStatus = (message) => { status.textContent = message; };
 
-        const statusBubble = document.createElement('div');
-        statusBubble.style.cssText = `
-            align-self: flex-end;
-            background: rgba(15, 23, 42, 0.92);
-            color: #fff;
-            padding: 8px 14px;
-            border-radius: 12px;
-            font-size: 13px;
-            max-width: 100%;
-            display: none;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
-            pointer-events: auto;
-        `;
+    document.querySelectorAll('.voice-toggle').forEach(button => {
+        button.onclick = () => {
+            command.value = '';
+            setStatus('');
+            dialog.showModal();
+        };
+    });
 
-        const controls = document.createElement('div');
-        controls.style.cssText = `
-            display: flex;
-            align-items: center;
-            justify-content: flex-end;
-            gap: 8px;
-        `;
+    $('#voiceForm').onsubmit = async (event) => {
+        event.preventDefault();
+        const text = command.value.trim();
+        if (!text || submit.disabled) return;
+        submit.disabled = true;
+        try {
+            await executeAiCommand(text, setStatus);
+        } finally {
+            submit.disabled = false;
+        }
+    };
 
-        const textBtn = document.createElement('button');
-        textBtn.type = 'button';
-        textBtn.innerHTML = '⌨️ พิมพ์สั่ง AI';
-        textBtn.style.cssText = `
-            pointer-events: auto;
-            background: #334155;
-            color: #fff;
-            border: none;
-            padding: 12px 14px;
-            border-radius: 50px;
-            font-size: 13px;
-            font-weight: 600;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.2);
-            cursor: pointer;
-        `;
+    mic.hidden = !SpeechRecognition;
+    mic.onclick = () => {
+        if (recognition) return;
+        recognition = new SpeechRecognition();
+        recognition.lang = 'th-TH';
+        recognition.interimResults = false;
 
-        const micBtn = document.createElement('button');
-        micBtn.type = 'button';
-        micBtn.innerHTML = '🎤 พูดเพิ่มของ';
-        micBtn.style.cssText = `
-            pointer-events: auto;
-            background: #2563eb;
-            color: #fff;
-            border: none;
-            padding: 12px 18px;
-            border-radius: 50px;
-            font-size: 14px;
-            font-weight: 700;
-            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.45);
-            cursor: pointer;
-            transition: all 0.2s ease;
-        `;
-
-        let hideTimer = null;
-        const setStatus = (msg) => {
-            statusBubble.style.display = 'block';
-            statusBubble.textContent = msg;
-            if (hideTimer) clearTimeout(hideTimer);
-            hideTimer = setTimeout(() => { statusBubble.style.display = 'none'; }, 6000);
+        recognition.onstart = () => {
+            mic.textContent = 'กำลังฟัง…';
+            setStatus('พูดชื่อสินค้าและจำนวน');
+        };
+        recognition.onresult = (event) => {
+            command.value = event.results[0][0].transcript;
+            setStatus('ตรวจข้อความก่อนกดใช้คำสั่ง');
+        };
+        recognition.onerror = () => setStatus('ใช้ไมโครโฟนไม่ได้ พิมพ์คำสั่งได้ที่ช่องด้านบน');
+        recognition.onend = () => {
+            recognition = undefined;
+            mic.textContent = 'พูดคำสั่ง';
         };
 
-        textBtn.onclick = () => {
-            const txt = prompt('พิมพ์คำสั่งให้ AI (เช่น "เพิ่มโค้ก 2 ลัง กับ 5 ชิ้น"):');
-            if (txt && txt.trim()) executeAiCommand(txt.trim(), setStatus);
-        };
-
-        micBtn.onclick = () => {
-            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-            if (!SpeechRecognition) {
-                const txt = prompt('เบราว์เซอร์ไม่รองรับไมค์ พิมพ์คำสั่งแทนได้เลยครับ (เช่น "เพิ่มโค้ก 2 ลัง"):');
-                if (txt && txt.trim()) executeAiCommand(txt.trim(), setStatus);
-                return;
-            }
-
-            const recognition = new SpeechRecognition();
-            recognition.lang = 'th-TH';
-            recognition.interimResults = false;
-
-            recognition.onstart = () => {
-                micBtn.style.background = '#dc2626';
-                micBtn.innerHTML = '🔴 กำลังฟัง...';
-                setStatus('🎙️ พูดชื่อของและจำนวนได้เลย เช่น "เพิ่มโค้ก 2 ลัง 5 ชิ้น"');
-            };
-
-            recognition.onresult = (event) => {
-                const transcript = event.results[0][0].transcript;
-                executeAiCommand(transcript, setStatus);
-            };
-
-            recognition.onerror = (event) => {
-                micBtn.style.background = '#2563eb';
-                micBtn.innerHTML = '🎤 พูดเพิ่มของ';
-                setStatus('⚠️ ไมโครโฟนขัดข้อง: ' + event.error);
-            };
-
-            recognition.onend = () => {
-                micBtn.style.background = '#2563eb';
-                micBtn.innerHTML = '🎤 พูดเพิ่มของ';
-            };
-
+        try {
             recognition.start();
-        };
+        } catch {
+            recognition = undefined;
+            setStatus('ใช้ไมโครโฟนไม่ได้ พิมพ์คำสั่งได้ที่ช่องด้านบน');
+        }
+    };
 
-        controls.appendChild(textBtn);
-        controls.appendChild(micBtn);
-        bar.appendChild(statusBubble);
-        bar.appendChild(controls);
-        document.body.appendChild(bar);
-    }
-
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', mountVoiceUI);
-    } else {
-        mountVoiceUI();
-    }
+    dialog.addEventListener('close', () => recognition?.abort());
 })();
-
-// สร้างปุ่มลอยบนหน้าจอมือถือ (แสดงผลเสมอ)
-    function mountVoiceUI() {
-        if (document.getElementById('sf-ai-voice-bar')) return;
-
-        const bar = document.createElement('div');
-        bar.id = 'sf-ai-voice-bar';
-        bar.style.cssText = `
-            position: fixed;
-            bottom: 20px;
-            right: 20px;
-            z-index: 999999;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-            pointer-events: none;
-            font-family: inherit;
-        `;
-
-        const statusBubble = document.createElement('div');
-        statusBubble.style.cssText = `
-            align-self: flex-end;
-            background: rgba(15, 23, 42, 0.95);
-            color: #fff;
-            padding: 10px 14px;
-            border-radius: 12px;
-            font-size: 13px;
-            max-width: 280px;
-            display: none;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-            pointer-events: auto;
-        `;
-
-        const controls = document.createElement('div');
-        controls.style.cssText = `
-            display: flex;
-            align-items: center;
-            justify-content: flex-end;
-            gap: 8px;
-            pointer-events: auto;
-        `;
-
-        const textBtn = document.createElement('button');
-        textBtn.type = 'button';
-        textBtn.innerHTML = '⌨️ พิมพ์ AI';
-        textBtn.style.cssText = `
-            background: #334155;
-            color: #fff;
-            border: none;
-            padding: 12px 14px;
-            border-radius: 50px;
-            font-size: 13px;
-            font-weight: 600;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.25);
-            cursor: pointer;
-        `;
-
-        const micBtn = document.createElement('button');
-        micBtn.type = 'button';
-        micBtn.innerHTML = '🎤 พูดสั่ง AI';
-        micBtn.style.cssText = `
-            background: #2563eb;
-            color: #fff;
-            border: none;
-            padding: 12px 18px;
-            border-radius: 50px;
-            font-size: 14px;
-            font-weight: 700;
-            box-shadow: 0 4px 16px rgba(37, 99, 235, 0.5);
-            cursor: pointer;
-        `;
-
-        let hideTimer = null;
-        const setStatus = (msg) => {
-            statusBubble.style.display = 'block';
-            statusBubble.textContent = msg;
-            if (hideTimer) clearTimeout(hideTimer);
-            hideTimer = setTimeout(() => { statusBubble.style.display = 'none'; }, 6000);
-        };
-
-        textBtn.onclick = () => {
-            const txt = prompt('พิมพ์คำสั่งให้ AI (เช่น "เพิ่มโค้ก 2 ลัง"):');
-            if (txt && txt.trim()) executeAiCommand(txt.trim(), setStatus);
-        };
-
-        micBtn.onclick = () => {
-            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-            if (!SpeechRecognition) {
-                const txt = prompt('เบราว์เซอร์ไม่รองรับไมค์ พิมพ์คำสั่งแทนได้เลยครับ:');
-                if (txt && txt.trim()) executeAiCommand(txt.trim(), setStatus);
-                return;
-            }
-
-            const recognition = new SpeechRecognition();
-            recognition.lang = 'th-TH';
-            recognition.interimResults = false;
-
-            recognition.onstart = () => {
-                micBtn.style.background = '#dc2626';
-                micBtn.innerHTML = '🔴 กำลังฟัง...';
-                setStatus('🎙️ พูดคำสั่งของคุณได้เลย...');
-            };
-
-            recognition.onresult = (event) => {
-                const transcript = event.results[0][0].transcript;
-                executeAiCommand(transcript, setStatus);
-            };
-
-            recognition.onerror = (event) => {
-                micBtn.style.background = '#2563eb';
-                micBtn.innerHTML = '🎤 พูดสั่ง AI';
-                setStatus('⚠️ ไมโครโฟนขัดข้อง: ' + event.error);
-            };
-
-            recognition.onend = () => {
-                micBtn.style.background = '#2563eb';
-                micBtn.innerHTML = '🎤 พูดสั่ง AI';
-            };
-
-            recognition.start();
-        };
-
-        controls.appendChild(textBtn);
-        controls.appendChild(micBtn);
-        bar.appendChild(statusBubble);
-        bar.appendChild(controls);
-        document.body.appendChild(bar);
-    }
-
-    // เรียกทำงานทันทีเมื่อสคริปต์โหลดเสร็จ
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', mountVoiceUI);
-    } else {
-        mountVoiceUI();
-    }
