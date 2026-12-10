@@ -154,6 +154,7 @@ function showUser() {
 }
 
 function requireLogin(message = '', canRetry = false) {
+    if ($('#sf-dashboard').open) $('#sf-dashboard').close();
     if (auth && queue.length) {
         message = `${message || 'กรุณาเข้าสู่ระบบอีกครั้ง'} · มี ${queue.length} รายการที่ยังส่งไม่สำเร็จจากรอบก่อน`;
     }
@@ -346,6 +347,10 @@ window.goBackMenu = () => {
 window.goBackToMainMenu = () => {
     showScreen('menuScreen');
     zone = "menu";
+};
+
+$('#btn-mobile-dashboard').onclick = () => {
+    if (auth) window.SFStockDashboard.open(api);
 };
 
 async function loadData() {
