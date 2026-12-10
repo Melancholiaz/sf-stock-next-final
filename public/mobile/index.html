@@ -15,6 +15,7 @@
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/sf-theme.css">
     <link rel="stylesheet" href="/mobile/mobile.css">
+    <link rel="stylesheet" href="/dashboard.css">
 </head>
 <body>
 
@@ -83,6 +84,9 @@
             </div>
         </section>
         <footer class="menu-footer">
+            <button type="button" id="btn-mobile-dashboard" class="dashboard-link" aria-haspopup="dialog" aria-controls="sf-dashboard">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 3a9 9 0 1 0 10 10H11z"/><path d="M15 3.6v5.4h5.4A9 9 0 0 0 15 3.6Z"/></svg>Dashboard สินค้า
+            </button>
             <button type="button" class="utility-btn voice-toggle">สั่งงานด้วยข้อความหรือเสียง</button>
             <a href="/desktop.html">มุมมองเดสก์ท็อป</a>
         </footer>
@@ -245,6 +249,10 @@
         <div>กำลังโหลด...</div>
     </div>
 
+    <dialog id="sf-dashboard" aria-labelledby="sf-dashboard-title"></dialog>
+    <script src="/dashboard-data.js"></script>
+    <script src="/dashboard-view.js"></script>
+    <script src="/dashboard.js"></script>
     <script src="/mobile/mobile.js"></script>
 </body>
 </html>
