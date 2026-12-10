@@ -136,6 +136,12 @@
                 <button onclick="startScan('search')" class="scan-btn" aria-label="สแกนบาร์โค้ด"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3M8 9v6M11 9v6M14 9v6M17 9v6"/></svg></button>
                 <button type="button" class="scan-btn voice-toggle" aria-label="สั่งงานด้วยข้อความหรือเสียง"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-3 0h6"/></svg></button>
             </div>
+            <label class="category-filter" for="groupFilter">
+                <span>หมวดสินค้า</span>
+                <select id="groupFilter" disabled>
+                    <option value="">ทุกหมวด</option>
+                </select>
+            </label>
             <div class="status-row" role="group" aria-label="กรองตามสถานะ">
                 <button class="chip" data-f="all" onclick="setStatusFilter('all')">ทั้งหมด <b id="cnt-all">0</b></button>
                 <button class="chip todo" data-f="todo" onclick="setStatusFilter('todo')">ยังไม่นับ <b id="cnt-todo">0</b></button>
