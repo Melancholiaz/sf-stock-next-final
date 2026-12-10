@@ -168,6 +168,10 @@ span.chev::before { content: ""; width: 6px; height: 6px; border: solid currentC
 .search-box svg { width: 18px; height: 18px; position: absolute; left: 11px; top: calc(50% - 9px); color: #B2C4D9; pointer-events: none; }
 #q { width: 100%; height: 44px; padding: 0 8px 0 34px; color: var(--ink); background: #0C203C; border: 1px solid #5876A0; border-radius: 6px; }
 #q::placeholder { color: #B2C4D9; }
+.category-filter { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: #DCE9FC; font-size: .875rem; }
+#groupFilter { flex: 1; width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid #5876A0; border-radius: 6px; background: #0C203C; color: var(--ink); font: inherit; font-size: 1rem; text-overflow: ellipsis; }
+#groupFilter[data-filtered="true"] { border-color: var(--sf-cyan); background: #163A63; font-weight: 600; }
+#groupFilter:disabled { color: #B2C4D9; }
 .status-row { display: flex; gap: 4px; margin-top: 5px; }
 .chip { flex: 1; min-width: 0; min-height: 44px; padding: 1px; background: none; border: 0; border-bottom: 2px solid transparent; color: #DCE9FC; font-size: .875rem; font-weight: 500; white-space: nowrap; }
 .chip.on { color: #fff; font-weight: 700; border-bottom-color: var(--sf-cyan); }
