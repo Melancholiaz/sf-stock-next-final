@@ -1,7 +1,8 @@
 /* SF Stock – เก็บไฟล์หน้าแอปสำหรับออฟไลน์ โดยให้ API เชื่อมต่อเซิร์ฟเวอร์เสมอ */
 const CACHE_PREFIX = 'sf-stock-next-';
-const VERSION = CACHE_PREFIX + 'v4';
+const VERSION = CACHE_PREFIX + 'v5';
 const SHELL = ['/mobile', '/mobile/index.html', '/mobile/mobile.js', '/mobile/mobile.css', '/sf-theme.css', '/mobile/manifest.webmanifest', '/mobile/icon-192.png', '/mobile/icon-512.png', '/icon.jpg',
+               '/dashboard.css', '/dashboard-data.js', '/dashboard-view.js', '/dashboard.js',
                'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js'];
 
 self.addEventListener('install', (e) => {
