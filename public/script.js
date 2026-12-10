@@ -6,6 +6,8 @@ let currentHistoryId = null;
 let currentCalcTarget = null;
 let historyRequest = 0;
 let auth = null;
+const categorySelection = { current: '', history: '' };
+let categoryOptionsMarkup;
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 const $id = (x) => document.getElementById(x);
@@ -54,6 +56,8 @@ function toast(msg, isErr = false) {
 function showLogin(message = '') {
     auth = null;
     state = { groups: [] };
+    categorySelection.current = '';
+    categorySelection.history = '';
     currentHistoryId = null;
     currentCalcTarget = null;
     isHistoryMode = false;
@@ -61,6 +65,7 @@ function showLogin(message = '') {
     auditRows = [];
     $id('inventory-body').replaceChildren();
     $id('th-compare')?.remove();
+    filterStockGroups();
     $id('login-pin').value = '';
     $id('login-nickname').value = '';
     $id('user-nick').textContent = '';
@@ -103,6 +108,7 @@ function useSession(data) {
     $id('user-chip').hidden = false;
     $id('topbar').inert = false;
     $id('stock-page').hidden = false;
+    renderTable();
     loadData();
 }
 
@@ -160,6 +166,11 @@ document.addEventListener('DOMContentLoaded', () => {
     $id('btn-logout').onclick = handleLogout;
     $id('btn-permissions').onclick = () => $id('permissions-dialog').showModal();
     $id('btn-session-retry').onclick = checkSession;
+    $id('inventory-category').onchange = (event) => {
+        categorySelection[isHistoryMode ? 'history' : 'current'] = event.target.value;
+        renderTable();
+        $id('inventory-scroll').scrollTop = 0;
+    };
     checkSession();
     setInterval(() => { if(!isHistoryMode && auth) loadData(); }, 3000);
     window.addEventListener('focus', async () => {
@@ -183,19 +194,25 @@ document.addEventListener('DOMContentLoaded', () => {
 /** กำลังพิมพ์ในตารางหรือเปิดหน้าต่างอยู่ → ยังไม่วาดตารางใหม่ (กันค่าที่พิมพ์หาย) */
 function isBusy() {
     const a = document.activeElement;
-    if (a && a.closest && a.closest('#inventory-body') && a.tagName === 'INPUT') return true;
+    if (a?.closest?.('#inventory-body')) return true;
     return !$id('calc-modal').classList.contains('hidden');
 }
 
 async function loadData() {
     if(isHistoryMode || !auth) return;
     const session = auth;
+    const version = historyRequest;
     try {
         const data = await api('read');
-        if (session !== auth || isHistoryMode) return;
+        if (session !== auth || version !== historyRequest || isHistoryMode) return;
         state.groups = data.groups;
-        if (!state.isComparing && !isBusy()) renderTable();
-    } catch(e) {}
+        state.loaded = true;
+        if (!isBusy()) renderTable();
+    } catch (e) {
+        if (session !== auth || version !== historyRequest || isHistoryMode || state.loaded) return;
+        state.loadError = true;
+        renderTable();
+    }
 }
 
 async function updateDB(id, field, value) {
@@ -263,15 +280,59 @@ function confBadge(item) {
     return `<span class="conf-badge" title="${esc(tip)}">✓ ${z.length}</span>`;
 }
 
+const categoryKey = (group) => 'group:' + (group.name ?? '');
+
+function filterStockGroups() {
+    const { groups } = state;
+    const mode = isHistoryMode ? 'history' : 'current';
+    const picker = $id('inventory-category');
+    const options = new Map(groups.map(group => [categoryKey(group), group.name || 'ไม่ระบุหมวดสินค้า']));
+    const optionsMarkup = '<option value="">ทุกหมวดสินค้า</option>' +
+        Array.from(options, ([value, label]) => `<option value="${esc(value)}">${esc(label)}</option>`).join('');
+    if (optionsMarkup !== categoryOptionsMarkup) {
+        picker.innerHTML = optionsMarkup;
+        categoryOptionsMarkup = optionsMarkup;
+    }
+
+    if (state.loaded && categorySelection[mode] && !options.has(categorySelection[mode])) {
+        categorySelection[mode] = '';
+        $id('inventory-scroll').scrollTop = 0;
+    }
+    const selected = categorySelection[mode];
+    const selectedValue = options.has(selected) ? selected : '';
+    if (picker.value !== selectedValue) picker.value = selectedValue;
+    picker.disabled = !options.size;
+
+    const shown = selectedValue ? groups.filter(group => categoryKey(group) === selectedValue) : groups;
+    const count = shown.reduce((total, group) => total + group.items.length, 0);
+    const all = selectedValue ? groups.reduce((total, group) => total + group.items.length, 0) : count;
+    const message = !state.loaded ? '' : selectedValue ? `แสดง ${count} จาก ${all} รายการ` : `แสดง ${count} รายการ`;
+    const status = $id('inventory-category-status');
+    if (status.textContent !== message) status.textContent = message;
+    return shown;
+}
+
 function renderTable() {
     const tbody = document.getElementById('inventory-body'); if (!tbody) return; tbody.innerHTML = "";
-    const compareHeader = document.getElementById('th-compare'); if (compareHeader && !state.isComparing) compareHeader.remove();
+    const comparison = state.comparisonTotals;
+    const compareHeader = document.getElementById('th-compare');
+    if (compareHeader && !comparison) compareHeader.remove();
+    else if (!compareHeader && comparison) {
+        document.querySelector("#inventory-table thead tr").insertAdjacentHTML('beforeend', '<th scope="col" id="th-compare" class="h-compare">COMPARE<small>เทียบไฟล์เก่า</small></th>');
+    }
     const editable = auth && (!isHistoryMode || can('manageHistory'));
     const manageProducts = can('manageProducts');
     $id('manage-products-column').hidden = !manageProducts;
+    const colSpan = 11 + Number(Boolean(comparison)) + Number(manageProducts);
+    const shownGroups = filterStockGroups();
+    if (!shownGroups.length) {
+        let message = 'ยังไม่มีรายการสินค้า';
+        if (!state.loaded) message = state.loadError ? 'โหลดรายการสินค้าไม่สำเร็จ กำลังลองใหม่' : 'กำลังโหลดรายการสินค้า…';
+        tbody.innerHTML = `<tr><td class="inventory-empty" colspan="${colSpan}">${message}</td></tr>`;
+        return;
+    }
 
-    state.groups.forEach(group => {
-        const colSpan = 11 + Number(state.isComparing === true) + Number(manageProducts);
+    shownGroups.forEach(group => {
         tbody.innerHTML += `<tr class="group-row"><td colspan="${colSpan}">${esc(group.name)}<span class="count">${group.items.length} รายการ</span></td></tr>`;
         
         group.items.forEach((item, index) => {
@@ -307,12 +368,13 @@ function renderTable() {
             const deleteBtn = isHistoryMode ? '' : `<button onclick="deleteItem(${groupId}, ${id})" class="btn-del" title="ลบสินค้า" aria-label="ลบ ${esc(item.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>`;
 
             let compareHtml = '';
-            if (state.isComparing && item.compare) { 
-                const diff = item.compare.diff; const excelVal = item.compare.excel;
+            const excelVal = comparison?.get(compareName(item.name));
+            if (excelVal !== undefined) {
+                const diff = parseFloat((total - excelVal).toFixed(4));
                 if (diff === 0) compareHtml = `<td><div class="cmp cmp-eq">ตรงกัน (${excelVal})</div></td>`;
                 else if (diff > 0) compareHtml = `<td><div class="cmp cmp-up">+${diff} (เก่า: ${excelVal})</div></td>`;
                 else compareHtml = `<td><div class="cmp cmp-down">${diff} (เก่า: ${excelVal})</div></td>`;
-            } else if (state.isComparing) { compareHtml = `<td style="text-align:center; color:#B6C0CD;">–</td>`; }
+            } else if (comparison) { compareHtml = `<td style="text-align:center; color:#B6C0CD;">–</td>`; }
 
             const tr = document.createElement('tr');
             tr.className = isHistoryMode ? "item-row is-history" : "item-row";
@@ -413,7 +475,8 @@ async function loadHistoryItem(id){
     try {
         const data = await api('get_history_detail', null, `&id=${encodeURIComponent(id)}`);
         if (version !== historyRequest || !auth) return;
-        state = { groups: data.data };
+        if (!isHistoryMode) categorySelection.history = categorySelection.current;
+        state = { groups: data.data, loaded: true };
         isHistoryMode = true;
         currentHistoryId = id;
         $id('history-modal').classList.add('hidden');
@@ -429,6 +492,7 @@ async function loadHistoryItem(id){
         $id('btn-save-daily').disabled = true;
         $id('btn-add').disabled = true;
         renderTable();
+        $id('inventory-scroll').scrollTop = 0;
     } catch (e) {
         if (version === historyRequest) toast(e.message, true);
     }
@@ -458,6 +522,7 @@ function exitHistoryMode(){
     $id('btn-save-daily').disabled = false;
     $id('btn-add').disabled = false;
     renderTable();
+    $id('inventory-scroll').scrollTop = 0;
     loadData();
 }
 async function addRow(){
@@ -559,7 +624,23 @@ function exportExactExcel() {
 }
 
 async function importAndCompareExcel(input) { const file = input.files[0]; if (!file) return; const reader = new FileReader(); reader.onload = function(e) { const data = new Uint8Array(e.target.result); const workbook = XLSX.read(data, {type: 'array'}); const firstSheet = workbook.Sheets[workbook.SheetNames[0]]; const rows = XLSX.utils.sheet_to_json(firstSheet, {header: 1}); let headerRowIndex = -1; for(let i = 0; i < Math.min(rows.length, 20); i++) { const row = rows[i]; if (row && row.some(cell => cell && (cell.toString().toUpperCase().includes("PRODUCT") || cell.toString().includes("รายการสินค้า")))) { headerRowIndex = i; break; } } if (headerRowIndex === -1) { alert("❌ ไม่พบตารางสินค้า"); input.value = ""; return; } const jsonData = XLSX.utils.sheet_to_json(firstSheet, { range: headerRowIndex, defval: "" }); if(jsonData.length > 0) compareDataWithSystem(jsonData); else alert("❌ ไม่พบข้อมูล"); input.value = ""; }; reader.readAsArrayBuffer(file); }
-function compareDataWithSystem(excelData) { let matchCount = 0; const excelMap = {}; excelData.forEach(row => { const nameKey = Object.keys(row).find(k => k.toUpperCase().includes("PRODUCT") || k.includes("รายการสินค้า")); const totalKey = Object.keys(row).find(k => k.toUpperCase().includes("TOTAL") || k.includes("นับได้")); if (nameKey && row[nameKey]) { let productName = row[nameKey].toString().trim().replace(/\s+/g, ' ').trim(); let totalVal = parseFloat(row[totalKey]) || 0; excelMap[productName] = totalVal; } }); state.groups.forEach(g => { g.items.forEach(item => { const c1 = parseFloat(((item.zones.back.boxQty||0)*(item.unitPerBox||1) + (item.zones.back.pieceQty||0)).toFixed(4)); const c2 = parseFloat(((item.zones.front?.m1||0)+(item.zones.front?.m2||0)+(item.zones.front?.m3||0)).toFixed(4)); const mShow = parseFloat(item.zones.front?.show || 0); const sysTotal = parseFloat((c1 + c2 + mShow + parseFloat(item.c3||0)).toFixed(4)); const cleanName = item.name.trim().replace(/\s+/g, ' '); const excelTotal = excelMap[cleanName]; if (excelTotal !== undefined) { matchCount++; item.compare = { excel: excelTotal, diff: parseFloat((sysTotal - excelTotal).toFixed(4)) }; } else item.compare = null; }); }); state.isComparing = true; const headerRow = document.querySelector("#inventory-table thead tr"); if (!document.getElementById('th-compare')) headerRow.insertAdjacentHTML('beforeend', `<th id="th-compare" class="h-compare">COMPARE<small>เทียบไฟล์เก่า</small></th>`); renderTable(); alert(`✅ เปรียบเทียบเรียบร้อย! เจอ: ${matchCount} รายการ`); }
+const compareName = (name) => String(name ?? '').trim().replace(/\s+/g, ' ');
+function compareDataWithSystem(excelData) {
+    const totals = new Map();
+    for (const row of excelData) {
+        const keys = Object.keys(row);
+        const nameKey = keys.find(key => key.toUpperCase().includes('PRODUCT') || key.includes('รายการสินค้า'));
+        const totalKey = keys.find(key => key.toUpperCase().includes('TOTAL') || key.includes('นับได้'));
+        if (nameKey && row[nameKey]) totals.set(compareName(row[nameKey]), parseFloat(row[totalKey]) || 0);
+    }
+
+    state.comparisonTotals = totals;
+    const matchCount = state.groups.reduce((count, group) => {
+        return count + group.items.filter(item => totals.has(compareName(item.name))).length;
+    }, 0);
+    renderTable();
+    alert(`✅ เปรียบเทียบเรียบร้อย! เจอ: ${matchCount} รายการ`);
+}
 
 // ===================================================================
 // 🛡️ เครื่องมือแอดมิน: ประวัติการแก้ไข / สำรองข้อมูล / เปลี่ยนรหัส
