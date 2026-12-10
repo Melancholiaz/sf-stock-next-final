@@ -11,11 +11,11 @@
             location.replace('/mobile' + location.search + location.hash);
         }
     </script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/sf-theme.css">
+    <link rel="stylesheet" href="/dashboard.css">
     <style>
         :root {
             --sf: var(--sf-navy); --sf-deep: #09285E; --sf-tint: #EEF4FD; --sf-tint-2: #D2E1F5;
@@ -145,11 +145,6 @@
         .hist-item:hover { background: var(--sf-tint); border-color: var(--sf-tint-2); color: var(--sf-deep); }
         .hist-item .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--sf); flex: none; }
 
-        .stat { border: 1px solid #E1E8F1; border-radius: 12px; padding: 16px 18px; }
-        .stat .label { font-size: 13px; color: var(--muted); }
-        .stat .value { font-size: 30px; font-weight: 700; color: var(--sf-deep); line-height: 1.2; margin-top: 4px; font-variant-numeric: tabular-nums; }
-        .stat .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
-
         .calc-field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; font-weight: 500; }
         .calc-field input { width: 100%; height: 46px; border: 1px solid #E1E8F1; border-radius: 10px; padding: 0 12px; font: inherit; font-size: 18px; font-weight: 600; text-align: center; }
         .calc-field input:focus { outline: none; border-color: var(--sf); box-shadow: 0 0 0 3px rgba(27,99,175,.15); }
@@ -246,8 +241,8 @@
                 <button id="btn-history" class="btn">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>ประวัติ
                 </button>
-                <button id="btn-dashboard" class="btn">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19V5M4 19h16M8 15l4-4 3 3 5-6"/></svg>Dashboard
+                <button id="btn-dashboard" class="btn" aria-haspopup="dialog" aria-controls="sf-dashboard">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M11 3a9 9 0 1 0 10 10H11z"/><path d="M15 3.6v5.4h5.4A9 9 0 0 0 15 3.6Z"/></svg>Dashboard สินค้า
                 </button>
                 <input type="file" id="excel-upload" accept=".xlsx, .xls" class="hidden" onchange="importAndCompareExcel(this)">
                 <button class="btn" onclick="document.getElementById('excel-upload').click()">
@@ -311,21 +306,7 @@
         </div>
     </div>
 
-    <div id="dashboard-modal" class="hidden overlay">
-        <div class="modal" style="max-width:880px; max-height:90vh; overflow-y:auto;">
-            <div class="modal-head">
-                <h3>Dashboard · ยอดสต็อกรวม 7 วันล่าสุด</h3>
-                <button class="x-btn" onclick="document.getElementById('dashboard-modal').classList.add('hidden')" aria-label="ปิด">&times;</button>
-            </div>
-            <div class="modal-body">
-                <div style="display:grid; grid-template-columns: 1fr 2fr; gap:14px; margin-bottom:20px;">
-                    <div class="stat"><div class="label">ยอดรวมล่าสุด</div><div id="dash-total-current" class="value">0</div><div id="dash-last-date" class="sub">-</div></div>
-                    <div class="stat"><div class="label">การเปลี่ยนแปลง</div><div id="dash-diff" class="value" style="color:var(--muted)">-</div></div>
-                </div>
-                <div style="height:300px;"><canvas id="stockChart"></canvas></div>
-            </div>
-        </div>
-    </div>
+    <dialog id="sf-dashboard" aria-labelledby="sf-dashboard-title"></dialog>
 
     <div id="calc-modal" class="hidden overlay">
         <div class="modal" style="max-width:380px;">
@@ -409,6 +390,9 @@
             </form>
         </section>
     </div>
+    <script src="/dashboard-data.js"></script>
+    <script src="/dashboard-view.js"></script>
+    <script src="/dashboard.js"></script>
     <script src="/script.js"></script>
 </body>
 </html>
