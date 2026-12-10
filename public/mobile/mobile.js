@@ -165,6 +165,9 @@ function requireLogin(message = '', canRetry = false) {
     query = '';
     $('#q').value = '';
     statusFilter = 'all';
+    selectedGroupZone = '';
+    selectedGroupId = '';
+    refreshGroupFilter([]);
     collapsedGroups.clear();
     renderedGroups = '';
     $('#groups').textContent = '';
@@ -414,9 +417,31 @@ function countRow(p, total, controls, totalLabel = 'รวม') {
     </div>`;
 }
 
+function clearZeroOnFocus(input) {
+    if (input.value !== '' && Number(input.value) === 0) input.value = '';
+}
+
+function beginCountEntry(input) {
+    isEditingField = true;
+    input.dataset.startQuantity = input.value;
+    clearZeroOnFocus(input);
+}
+
+function commitCountEntry(input, id, field) {
+    const current = Number(input.value);
+    if (current === Number(input.dataset.startQuantity)) return;
+    updateDB(id, field, input.value);
+    input.dataset.startQuantity = String(current);
+}
+
+function endCountEntry(input) {
+    if (input.value === '') input.value = '0';
+    isEditingField = false;
+}
+
 function countInput(p, label, field, value, variant = '') {
     return `<label class="count-input ${variant}"><span>${label}</span>
-        <input type="number" inputmode="decimal" step="any" aria-label="${esc(`${label} ${p.name}`)}" value="${value}" onfocus="isEditingField = true" onblur="isEditingField = false" onchange="updateDB('${p.id}', '${field}', this.value)">
+        <input type="number" inputmode="decimal" step="any" aria-label="${esc(`${label} ${p.name}`)}" value="${value}" onfocus="beginCountEntry(this)" onchange="commitCountEntry(this, '${p.id}', '${field}')" onblur="endCountEntry(this)">
     </label>`;
 }
 
@@ -443,19 +468,16 @@ function updateProgress(total, done) {
 }
 window.setStatusFilter = (f) => { statusFilter = f; render(); window.scrollTo({ top: 0 }); };
 
+let selectedGroupZone = '';
+let selectedGroupId = '';
+let renderedGroupOptions = '';
 let renderedGroups = '';
-function render() {
-    if (!auth || zone.startsWith('menu')) return;
 
-    const root = $("#groups");
-    let groupsHtml = '';
-    const q = query.trim().toLowerCase();
-    let flatItemsForComponent = [];
-    let zoneTotal = 0, zoneDone = 0;
-
+function eligibleGroups() {
+    const groups = [];
     state.groups.forEach(g => {
         const groupName = g.name.toUpperCase();
-        let itemsToRender = g.items; // กรองตามโซนก่อน แล้วค่อยกรองคำค้น/สถานะ (เพื่อให้นับความคืบหน้าทั้งโซน)
+        let items = g.items;
 
         const isFrontGroup = groupName.includes('FG') || groupName.includes('COMBO') || groupName.includes('KIOS') || groupName.includes('PROMOTION');
 
@@ -464,7 +486,7 @@ function render() {
         } 
         else if (zone.startsWith('back_')) {
             if (isFrontGroup) return; 
-            itemsToRender = itemsToRender.filter(p => {
+            items = items.filter(p => {
                 const n = p.name.toUpperCase();
                 if (zone === 'back_syrup') {
                     return n.includes('SYRUP') || n.includes('CO2') || n.includes('FUZE') || n.includes('10L') || n.includes('20L') || n.includes('BIB') || n.includes('TANK');
@@ -479,25 +501,61 @@ function render() {
             });
         }
 
-        if(itemsToRender.length === 0) return;
+        if (items.length) groups.push({ group: g, items, done: items.filter(isConfirmed).length });
+    });
+    return groups;
+}
 
-        // นับความคืบหน้าทั้งโซน (ไม่ขึ้นกับคำค้น/ตัวกรอง)
-        const groupTotal = itemsToRender.length;
-        const groupDone = itemsToRender.filter(isConfirmed).length;
-        zoneTotal += groupTotal; zoneDone += groupDone;
+function refreshGroupFilter(groups) {
+    const select = $('#groupFilter');
+    const options = '<option value="">ทุกหมวด</option>' + groups.map(({ group }) =>
+        `<option value="${esc(group.id)}">${esc(group.name)}</option>`).join('');
+    if (options !== renderedGroupOptions) {
+        select.innerHTML = options;
+        renderedGroupOptions = options;
+    }
+    if (select.value !== selectedGroupId) select.value = selectedGroupId;
+    select.disabled = groups.length === 0;
+    select.dataset.filtered = String(selectedGroupId !== '');
+}
 
-        // กรองคำค้น + สถานะ
-        itemsToRender = itemsToRender.filter(p => !q || p.name.toLowerCase().includes(q) || (p.sku && p.sku.toLowerCase().includes(q)));
-        if (statusFilter === 'todo') itemsToRender = itemsToRender.filter(p => !isConfirmed(p));
-        else if (statusFilter === 'done') itemsToRender = itemsToRender.filter(isConfirmed);
-        if(itemsToRender.length === 0) return;
+$('#groupFilter').onchange = (event) => {
+    selectedGroupId = event.target.value;
+    if (selectedGroupId) collapsedGroups.delete(selectedGroupId);
+    render();
+    window.scrollTo({ top: 0 });
+};
 
-        if (zone === 'back_component') {
-            flatItemsForComponent.push(...itemsToRender);
-            return;
-        }
+function render() {
+    if (!auth || zone.startsWith('menu')) return;
 
-        const html = itemsToRender.map(p => {
+    const root = $('#groups');
+    const q = query.trim().toLowerCase();
+    const activeZone = zoneKey();
+    const groups = eligibleGroups();
+    if (activeZone !== selectedGroupZone) {
+        selectedGroupZone = activeZone;
+        selectedGroupId = '';
+    }
+    const selectedGroup = groups.find(({ group }) => group.id === selectedGroupId);
+    if (!selectedGroup) selectedGroupId = '';
+    refreshGroupFilter(groups);
+
+    let groupsHtml = '';
+    let zoneTotal = 0;
+    let zoneDone = 0;
+
+    groups.forEach(({ group, items, done }) => {
+        zoneTotal += items.length;
+        zoneDone += done;
+        if (selectedGroup && group.id !== selectedGroupId) return;
+
+        let visibleItems = items.filter(p => !q || p.name.toLowerCase().includes(q) || (p.sku && p.sku.toLowerCase().includes(q)));
+        if (statusFilter === 'todo') visibleItems = visibleItems.filter(p => !isConfirmed(p));
+        else if (statusFilter === 'done') visibleItems = visibleItems.filter(isConfirmed);
+        if (!visibleItems.length) return;
+
+        const html = visibleItems.map(p => {
             let contentHtml = '';
             let totalDisplay = 0;
             let totalLabel = 'รวม';
@@ -505,7 +563,8 @@ function render() {
             if (zone.startsWith('back_')) {
                 const totalBack = (p.zones.back.boxQty * p.unitPerBox) + p.zones.back.pieceQty;
                 totalDisplay = parseFloat(totalBack.toFixed(4));
-                contentHtml = `<div class="count-controls">${stepperRow(p, 'back_box', 'ลัง', p.zones.back.boxQty)}${stepperRow(p, 'back_piece', 'เศษ', p.zones.back.pieceQty)}</div>`;
+                const component = zone === 'back_component';
+                contentHtml = `<div class="count-controls">${stepperRow(p, 'back_box', component ? 'Store Daily' : 'ลัง', p.zones.back.boxQty)}${stepperRow(p, 'back_piece', component ? 'ชั่งกิโล (เศษ)' : 'เศษ', p.zones.back.pieceQty)}</div>`;
             } 
             else if (zone === 'front') {
                 const fgOpen = p.fg_open || 0; const fgAdd = p.fg_add || 0;
@@ -535,26 +594,20 @@ function render() {
             return countRow(p, totalDisplay, contentHtml, totalLabel);
         }).join('');
 
-        groupsHtml += stockGroup(g, groupTotal, groupDone, html);
+        groupsHtml += stockGroup(group, items.length, done, html);
     });
-
-    if (zone === 'back_component' && flatItemsForComponent.length > 0) {
-        const flatHtml = flatItemsForComponent.map(p => {
-            const totalBack = (p.zones.back.boxQty * p.unitPerBox) + p.zones.back.pieceQty;
-            const totalDisplay = parseFloat(totalBack.toFixed(4));
-            const controls = `<div class="count-controls">${stepperRow(p, 'back_box', 'Store Daily', p.zones.back.boxQty)}${stepperRow(p, 'back_piece', 'ชั่งกิโล (เศษ)', p.zones.back.pieceQty)}</div>`;
-            return countRow(p, totalDisplay, controls);
-        }).join('');
-        groupsHtml = stockGroup({ id: 'component-stock', name: 'Component' }, zoneTotal, zoneDone, flatHtml);
-    }
 
     updateProgress(zoneTotal, zoneDone);
 
     if (!groupsHtml) {
         if (q) groupsHtml = `<div class="empty">ไม่พบสินค้าที่ค้นหา</div>`;
-        else if (zoneTotal === 0) groupsHtml = `<div class="empty">ยังไม่มีสินค้าในหมวดนี้${canManageProducts() ? ' แตะ “เพิ่มสินค้า” เพื่อเพิ่มรายการ' : ''}</div>`;
-        else if (statusFilter === 'todo') groupsHtml = `<div class="all-done">${ICON_CHECK}<h4>นับครบทุกรายการแล้ว</h4><p>ยืนยันแล้ว ${zoneDone} จาก ${zoneTotal} รายการ</p><button class="utility-btn" onclick="setStatusFilter('all')">ดูรายการทั้งหมด</button></div>`;
-        else if (statusFilter === 'done') groupsHtml = `<div class="empty">ยังไม่มีรายการที่ยืนยัน</div>`;
+        else if (zoneTotal === 0) groupsHtml = `<div class="empty">ยังไม่มีสินค้าในพื้นที่นี้${canManageProducts() ? ' แตะ “เพิ่มสินค้า” เพื่อเพิ่มรายการ' : ''}</div>`;
+        else if (statusFilter === 'todo') {
+            const title = selectedGroup ? 'นับครบหมวดที่เลือกแล้ว' : 'นับครบทุกรายการแล้ว';
+            const done = selectedGroup?.done ?? zoneDone;
+            const total = selectedGroup?.items.length ?? zoneTotal;
+            groupsHtml = `<div class="all-done">${ICON_CHECK}<h4>${title}</h4><p>ยืนยันแล้ว ${done} จาก ${total} รายการ</p><button class="utility-btn" onclick="setStatusFilter('all')">ดูทุกสถานะ</button></div>`;
+        } else if (statusFilter === 'done') groupsHtml = `<div class="empty">${selectedGroup ? 'หมวดนี้ยังไม่มีรายการที่ยืนยัน' : 'ยังไม่มีรายการที่ยืนยัน'}</div>`;
     }
 
     if (groupsHtml !== renderedGroups) {
@@ -585,8 +638,37 @@ $("#q").onblur = () => { isEditingField = false; };
 const CALC_CONFIG = { 'syrup10': { title: "Syrup 10 ลิตร", tare: 0.6, net: 12.0, unit: "กล่อง" }, 'syrup20': { title: "Syrup 20 ลิตร", tare: 0.82, net: 25.0, unit: "กล่อง" }, 'co2': { title: "CO2 (ถัง 9กก.)", tare: 11.5, net: 9.5, unit: "ถัง" }, 'fuze': { title: "Fuze Tea (10Kg)", tare: 0.6, net: 10.0, unit: "กล่อง" }, 'corn': { title: "Corn Chip", unit: "หน่วย (Each)" } };
 function detectType(name) { const n = name.toLowerCase(); if ((n.includes('corn') || n.includes('popcorn')) && !n.includes('oil')) return 'corn'; if (n.includes('co2')) return 'co2'; if (n.includes('fuze')) return 'fuze'; if (n.includes('syrup') || n.includes('fanta') || n.includes('coke') || n.includes('sprite') || n.includes('10l') || n.includes('20l')) return (n.includes('20l') || n.includes('20 l')) ? 'syrup20' : 'syrup10'; return null; }
 
-window.openSmartEdit = (id, field, currentVal, name) => { if (!auth) return; name = name ?? (findItem(id)?.name || ''); isEditingField = true; currentEdit = { id, field }; const type = detectType(name); $("#modalTitle").innerText = name; $("#smartModal").style.display = 'flex'; const content = $("#modalContent"); content.innerHTML = ""; if (type) { const cfg = CALC_CONFIG[type]; if(type === 'corn') { content.innerHTML = `<div class="calc-panel two"><div><label>ถาด (× 0.4)</label><input id="inp-tray" type="number" inputmode="decimal" step="any" placeholder="0" oninput="runMobileCalc('${type}')"></div><div><label>ถุง (× 1)</label><input id="inp-bag" type="number" inputmode="decimal" step="any" placeholder="0" oninput="runMobileCalc('${type}')"></div></div>`; } else { content.innerHTML = `<div class="calc-panel"><label>น้ำหนักที่ชั่งได้ (กก.) → แปลงเป็น${cfg.unit}</label><input id="inp-weight" type="number" step="any" placeholder="0.00" inputmode="decimal" oninput="runMobileCalc('${type}')"></div>`; } } content.innerHTML += `<div class="calc-result-box" onclick="focusHugeInput()"><div class="calc-result-unit">จำนวนที่นับได้ (แตะเพื่อแก้)</div><input id="inp-final" type="number" step="any" class="calc-input-huge" value="${currentVal}" inputmode="decimal" autofocus><div class="calc-result-unit u">${type ? CALC_CONFIG[type].unit : 'ชิ้น'}</div></div>`; setTimeout(() => { const input = document.getElementById("inp-final"); if (!input || !currentEdit) return; if(input.value === '0') input.value = ''; input.focus(); }, 50); };
-window.focusHugeInput = () => { const i = document.getElementById("inp-final"); if(i) { if(i.value === '0') i.value = ''; i.focus(); } };
+window.openSmartEdit = (id, field, currentVal, name) => {
+    if (!auth) return;
+    name = name ?? (findItem(id)?.name || '');
+    isEditingField = true;
+    currentEdit = { id, field };
+    const type = detectType(name);
+    $("#modalTitle").innerText = name;
+    $("#smartModal").style.display = 'flex';
+
+    let calculator = '';
+    if (type === 'corn') {
+        calculator = `<div class="calc-panel two">
+            <div><label for="inp-tray">ถาด (× 0.4)</label><input id="inp-tray" type="number" inputmode="decimal" step="any" onfocus="clearZeroOnFocus(this)" oninput="runMobileCalc('corn')"></div>
+            <div><label for="inp-bag">ถุง (× 1)</label><input id="inp-bag" type="number" inputmode="decimal" step="any" onfocus="clearZeroOnFocus(this)" oninput="runMobileCalc('corn')"></div>
+        </div>`;
+    } else if (type) {
+        calculator = `<div class="calc-panel">
+            <label for="inp-weight">น้ำหนักที่ชั่งได้ (กก.) → แปลงเป็น${CALC_CONFIG[type].unit}</label>
+            <input id="inp-weight" type="number" inputmode="decimal" step="any" onfocus="clearZeroOnFocus(this)" oninput="runMobileCalc('${type}')">
+        </div>`;
+    }
+
+    const quantity = Number(currentVal) || '';
+    $("#modalContent").innerHTML = `${calculator}<div class="calc-result-box" onclick="focusHugeInput()">
+        <label for="inp-final" class="calc-result-unit">จำนวนที่นับได้ (แตะเพื่อแก้)</label>
+        <input id="inp-final" type="number" step="any" class="calc-input-huge" value="${quantity}" inputmode="decimal" onfocus="clearZeroOnFocus(this)">
+        <div class="calc-result-unit u">${type ? CALC_CONFIG[type].unit : 'ชิ้น'}</div>
+    </div>`;
+    focusHugeInput();
+};
+window.focusHugeInput = () => { document.getElementById('inp-final')?.focus(); };
 window.runMobileCalc = (type) => { let res = 0; if(type === 'corn') { const t = parseFloat($("#inp-tray").value)||0; const b = parseFloat($("#inp-bag").value)||0; res = (t * 0.4) + b; } else { const w = parseFloat($("#inp-weight").value)||0; const cfg = CALC_CONFIG[type]; if(w > cfg.tare) res = (w - cfg.tare) / cfg.net; } $("#inp-final").value = res > 0 ? res.toFixed(4) : 0; };
 window.clearAllInputs = () => { const inputs = ["inp-weight", "inp-tray", "inp-bag"]; inputs.forEach(id => { const el = document.getElementById(id); if(el) el.value = ""; }); const final = document.getElementById("inp-final"); if(final) { final.value = ""; final.focus(); } };
 window.saveSmartValue = () => { if (!auth || !currentEdit) return; const finalVal = parseFloat($("#inp-final").value) || 0; if(!isNaN(finalVal)) { updateDB(currentEdit.id, currentEdit.field, finalVal); isEditingField = false; render(); closeSmartModal(); } };
