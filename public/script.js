@@ -76,7 +76,8 @@ function showLogin(message = '') {
     $id('topbar').inert = true;
     $id('stock-page').hidden = true;
     $id('permissions-dialog').close();
-    for (const id of ['history-banner', 'history-modal', 'dashboard-modal', 'calc-modal', 'admin-modal']) {
+    if ($id('sf-dashboard').open) $id('sf-dashboard').close();
+    for (const id of ['history-banner', 'history-modal', 'calc-modal', 'admin-modal']) {
         $id(id).classList.add('hidden');
     }
     $id('login-overlay').hidden = false;
@@ -185,7 +186,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnAdd = $id('btn-add'); if(btnAdd) btnAdd.onclick = addRow;
     const btnSaveDaily = $id('btn-save-daily'); if(btnSaveDaily) btnSaveDaily.onclick = saveDailyStock;
     const btnHistory = $id('btn-history'); if(btnHistory) btnHistory.onclick = openHistoryModal;
-    const btnDash = $id('btn-dashboard'); if(btnDash) btnDash.onclick = openDashboard;
+    $id('btn-dashboard').onclick = () => {
+        if (auth) window.SFStockDashboard.open(api);
+    };
 
     const dateEl = $id('current-date-display');
     if(dateEl) dateEl.textContent = new Date().toLocaleDateString('th-TH');
@@ -539,32 +542,6 @@ async function deleteItem(gid,pid){
     if(!confirm(`ลบ "${item?.name || 'สินค้านี้'}"?\n(ข้อมูลเดิมจะถูกเก็บไว้ในประวัติการแก้ไข)`)) return;
     try { await api('delete', { id: pid }); toast('ลบแล้ว'); loadData(); }
     catch (e) { toast(e.message, true); }
-}
-
-async function openDashboard(){ 
-    document.getElementById('dashboard-modal').classList.remove('hidden'); 
-    api('get_dashboard_data').then(d=>renderDashboard(d.history)).catch(e=>toast(e.message, true));
-}
-
-let myChart=null;
-function renderDashboard(h){ 
-    const l=[],t=[]; 
-    h.reverse().forEach(r=>{
-        let s=0;
-        r.data.forEach(g=>g.items.forEach(i=>{
-            const unit = i.unitPerBox || 1;
-            const c1 = (i.zones.back.boxQty||0) * unit + (i.zones.back.pieceQty||0);
-            const c2 = (i.zones.front?.m1||0) + (i.zones.front?.m2||0) + (i.zones.front?.m3||0);
-            const mShow = i.zones.front?.show || 0;
-            const c3 = parseFloat(i.c3) || 0;
-            s += (c1 + c2 + mShow + c3);
-        }));
-        l.push(r.date); t.push(parseFloat(s.toFixed(2)));
-    });
-    document.getElementById('dash-total-current').innerText=t[t.length-1];
-    const ctx=document.getElementById('stockChart').getContext('2d');
-    if(myChart) myChart.destroy();
-    myChart=new Chart(ctx,{type:'line',data:{labels:l,datasets:[{label:'ยอดสต็อกรวม',data:t,borderColor:'#0F3987',backgroundColor:'rgba(53,180,215,0.13)',fill:true,pointBackgroundColor:'#0087BA',pointRadius:4,borderWidth:2.5,tension:0.35}]},options:{maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{grid:{display:false}},y:{grid:{color:'#E1E8F1'}}}}});
 }
 
 function exportExactExcel() {
