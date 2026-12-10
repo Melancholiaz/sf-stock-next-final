@@ -63,7 +63,14 @@
 
         /* ---------- Excel Table ---------- */
         .table-card { background: var(--card); border: 1px solid #C7D6EA; border-radius: 8px; overflow: hidden; }
-        .table-scroll { overflow: auto; max-height: max(16rem, calc(100dvh - 218px)); scrollbar-color: #9BB0CB #EDF3FA; }
+        .inventory-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 16px; padding: 10px 12px; border-bottom: 1px solid #C7D6EA; background: var(--sf-tint); }
+        .inventory-filter label { color: var(--sf-deep); font-size: 14px; font-weight: 700; }
+        .inventory-filter select { flex: 0 1 300px; min-width: min(100%, 200px); max-width: 100%; min-height: 40px; padding: 5px 9px; border: 1px solid #7692B8; border-radius: 6px; background: var(--card); color: var(--sf-deep); font: inherit; font-size: 14px; }
+        .inventory-filter select:focus-visible { outline: 2px solid var(--sf-blue); outline-offset: 2px; }
+        .inventory-filter select:disabled { color: var(--muted); }
+        .inventory-filter output { font-size: 13px; color: var(--muted); }
+        table.inv tbody td.inventory-empty { padding: 18px 12px; text-align: center; color: var(--muted); }
+        .table-scroll { overflow: auto; max-height: max(16rem, calc(100dvh - 280px)); scrollbar-color: #9BB0CB #EDF3FA; }
 
         table.inv { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; background: var(--card); }
         table.inv thead th {
@@ -196,7 +203,7 @@
         @media (max-width: 767px) {
             .topbar-inner, .page { padding-inline: 14px; }
             .page { padding-top: 20px; }
-            .table-scroll { max-height: max(14rem, calc(100dvh - 310px)); }
+            .table-scroll { max-height: max(14rem, calc(100dvh - 372px)); }
         }
     </style>
 </head>
@@ -246,7 +253,7 @@
                 <button class="btn" onclick="document.getElementById('excel-upload').click()">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h3M16 3h3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-3M12 4v16"/></svg>เทียบไฟล์เก่า
                 </button>
-                <button class="btn" onclick="exportExactExcel()">
+                <button class="btn" onclick="exportExactExcel()" title="ส่งออก Excel ทุกหมวดของยอดที่กำลังดู">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>ส่งออก Excel
                 </button>
                 <button id="btn-admin" class="btn" onclick="openAdmin()" data-permission="viewAudit exportBackup changePin" hidden>
@@ -259,7 +266,14 @@
         </div>
 
         <div class="table-card">
-            <div class="table-scroll" tabindex="0" role="region" aria-label="ตารางสต็อก">
+            <div class="inventory-filter">
+                <label for="inventory-category">เลือกหมวดสินค้า</label>
+                <select id="inventory-category" aria-controls="inventory-table" disabled>
+                    <option value="">ทุกหมวดสินค้า</option>
+                </select>
+                <output id="inventory-category-status" for="inventory-category" aria-live="polite" aria-atomic="true"></output>
+            </div>
+            <div class="table-scroll" id="inventory-scroll" tabindex="0" role="region" aria-label="ตารางสต็อก">
                 <table class="inv num" id="inventory-table">
                     <thead>
                         <tr>
