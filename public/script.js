@@ -234,19 +234,56 @@ async function updateDB(id, field, value) {
             else if(field === 'back_box') i.zones.back.boxQty = val;
             else if(field === 'back_piece') i.zones.back.pieceQty = val;
             else if(field === 'front_show') { if(!i.zones.front) i.zones.front={}; i.zones.front.show = val; }
+            else if(field === 'front_1') { if(!i.zones.front) i.zones.front={}; i.zones.front.m1 = val; }
+            else if(field === 'front_2') { if(!i.zones.front) i.zones.front={}; i.zones.front.m2 = val; }
+            else if(field === 'front_3') { if(!i.zones.front) i.zones.front={}; i.zones.front.m3 = val; }
             else if(field === 'c3') i.c3 = val;
             else if(field === 'daily') i.daily = val;
             else if(field === 'office') i.office = val;
             else if(field === 'booth') i.booth = val;
             else if(field === 'main') i.main = val;
+            else if(field === 'damage') i.damage = val;
         }
     }));
 
-    if(field === 'unit_per_box') renderTable();
+    renderTable();
     if(!isHistoryMode) {
         try { await api('update', { id, field, value: val }); }
         catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message, true); loadData(); }
     }
+}
+
+function updateFront3Total(id, value) {
+    if (!auth || (isHistoryMode && !can('manageHistory'))) return;
+    const total = Math.max(0, Math.round((parseFloat(value) || 0) * 10000) / 10000);
+    const item = state.groups.flatMap(group => group.items).find(product => product.id === id);
+    if (!item) return;
+    if (!item.zones.front) item.zones.front = {};
+    item.zones.front.m3 = total;
+    item.c3 = 0;
+    renderTable();
+    if (!isHistoryMode) {
+        api('update_front_c3_total', { id, value: total })
+            .catch(error => { toast('บันทึกไม่สำเร็จ: ' + error.message, true); loadData(); });
+    }
+}
+
+function stockRowTotals(item) {
+    const front = item.zones.front || {};
+    const front3 = (parseFloat(front.m3) || 0) + (parseFloat(item.c3) || 0);
+    const quantities = {
+        show: parseFloat(front.show) || 0,
+        c1: parseFloat(front.m1) || 0,
+        c2: parseFloat(front.m2) || 0,
+        c3: front3,
+        daily: parseFloat(item.daily) || 0,
+        office: parseFloat(item.office) || 0,
+        booth: parseFloat(item.booth) || 0,
+        main: parseFloat(item.main) || 0,
+        damage: parseFloat(item.damage) || 0,
+    };
+    quantities.total = parseFloat(Object.values(quantities).reduce((sum, value) => sum + value, 0).toFixed(4));
+    return quantities;
 }
 
 function updateZoneTotal(gid, pid, zone, value) { 
@@ -321,12 +358,12 @@ function renderTable() {
     const compareHeader = document.getElementById('th-compare');
     if (compareHeader && !comparison) compareHeader.remove();
     else if (!compareHeader && comparison) {
-        document.querySelector("#inventory-table thead tr").insertAdjacentHTML('beforeend', '<th scope="col" id="th-compare" class="h-compare">COMPARE<small>เทียบไฟล์เก่า</small></th>');
+        document.querySelector("#inventory-table thead .group-band").insertAdjacentHTML('beforeend', '<th scope="col" rowspan="2" id="th-compare" class="h-compare">COMPARE<small>เทียบไฟล์เก่า</small></th>');
     }
     const editable = auth && (!isHistoryMode || can('manageHistory'));
     const manageProducts = can('manageProducts');
     $id('manage-products-column').hidden = !manageProducts;
-    const colSpan = 11 + Number(Boolean(comparison)) + Number(manageProducts);
+    const colSpan = 12 + Number(Boolean(comparison)) + Number(manageProducts);
     const shownGroups = filterStockGroups();
     if (!shownGroups.length) {
         let message = 'ยังไม่มีรายการสินค้า';
@@ -347,27 +384,14 @@ function renderTable() {
                 return `<input type="number" step="any" class="cell-input ${css}" value="${esc(value)}" aria-label="${label} ${esc(item.name)}" ${attrs}>`;
             };
             
-            const mShow = parseFloat(item.zones.front?.show || 0);
-            const c1 = parseFloat(((item.zones.back.boxQty||0) * unit + (item.zones.back.pieceQty||0)).toFixed(4));
-            
-            const m1 = item.zones.front?.m1 || 0;
-            const m2 = item.zones.front?.m2 || 0;
-            const m3 = item.zones.front?.m3 || 0;
-            const c2 = parseFloat((m1 + m2 + m3).toFixed(4)); // C2 คือผลรวมเครื่อง 1,2,3
-            
-            const c3 = parseFloat(item.c3) || 0;
-            
-            // TOTAL = C1 + C2 + C3 + SHOW (ตัวโชว์)
-            const total = parseFloat((c1 + c2 + mShow + c3).toFixed(4));
+            const totals = stockRowTotals(item);
+            const { show: mShow, c1, c2, c3, daily, office, booth, main, damage, total } = totals;
 
             const calcType = detectProductType(item.name);
             const calcBtn = (calcType && editable && !isHistoryMode) ? `<button type="button" class="btn-calc-tiny" onclick="openAutoCalc(${id}, '${calcType}', 'main')" title="คำนวณ ${esc(item.name)}" aria-label="คำนวณ ${esc(item.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 8h8m-8 5h2m4 0h2m-8 4h2m4 0h2"/></svg></button>` : '';
             const unitValue = manageProducts && editable
                 ? `<input type="number" step="any" class="unit-input" value="${esc(unit)}" aria-label="จำนวนชิ้นต่อลัง ${esc(item.name)}" onchange="updateDB(${id}, 'unit_per_box', this.value)">`
                 : `<span class="unit-text">${esc(unit)}</span>`;
-            const backTotalAttrs = editable
-                ? `onchange="updateZoneTotal(${groupId}, ${id}, 'back', this.value)"`
-                : 'readonly';
             const deleteBtn = isHistoryMode ? '' : `<button onclick="deleteItem(${groupId}, ${id})" class="btn-del" title="ลบสินค้า" aria-label="ลบ ${esc(item.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg></button>`;
 
             let compareHtml = '';
@@ -388,14 +412,15 @@ function renderTable() {
                     <div class="p-name">${esc(item.name)}${confBadge(item)}</div>
                     <div class="p-meta">1 ลัง = ${unitValue} ชิ้น</div>
                 </td>
-                <td class="z-show">${quantityInput('ตัวโชว์', 'front_show', mShow, 'show')}</td>
-                <td class="z-c1"><input type="number" step="any" class="cell-input strong" value="${c1}" aria-label="หลังร้าน ${esc(item.name)}" ${backTotalAttrs}></td>
-                <td class="z-c2"><input type="number" step="any" class="cell-input strong" value="${c2}" readonly title="ยอดจากมือถือ C1: ${esc(m1)} | C2: ${esc(m2)} | C3: ${esc(m3)}" aria-label="รวมหน้าร้าน ${esc(item.name)}"></td>
-                <td class="z-c3">${quantityInput('C3', 'c3', c3)}</td>
-                <td class="z-daily">${quantityInput('DAILY', 'daily', item.daily || 0)}</td>
-                <td class="z-office">${quantityInput('OFFICE', 'office', item.office || 0)}</td>
-                <td class="z-booth">${quantityInput('BOOTH', 'booth', item.booth || 0)}</td>
-                <td class="z-main"><div class="main-wrap">${quantityInput('MAIN', 'main', item.main || 0)}${calcBtn}</div></td>
+                <td class="z-show">${quantityInput('SHOW ตัวโชว์', 'front_show', mShow, 'show')}</td>
+                <td class="z-c1">${quantityInput('C1 หน้าร้าน', 'front_1', c1, 'strong')}</td>
+                <td class="z-c2">${quantityInput('C2 หน้าร้าน', 'front_2', c2, 'strong')}</td>
+                <td class="z-c3">${editable ? `<input type="number" step="any" class="cell-input strong" value="${esc(c3)}" aria-label="C3 หน้าร้าน ${esc(item.name)}" onchange="updateFront3Total(${id}, this.value)">` : `<span class="cell-value" aria-label="C3 หน้าร้าน ${esc(item.name)}">${c3}</span>`}</td>
+                <td class="z-daily">${quantityInput('DAILY ขาย', 'daily', daily)}</td>
+                <td class="z-office">${quantityInput('OFFICE', 'office', office)}</td>
+                <td class="z-booth">${quantityInput('BOOTH', 'booth', booth)}</td>
+                <td class="z-main"><div class="main-wrap">${quantityInput('MAIN สต็อก', 'main', main)}${calcBtn}</div></td>
+                <td class="z-damage">${quantityInput('ชำรุด Damage', 'damage', damage)}</td>
                 <td class="z-total">${total}</td>
                 ${manageProducts ? `<td style="text-align:center">${deleteBtn}</td>` : ''}
                 ${compareHtml}
@@ -547,32 +572,31 @@ async function deleteItem(gid,pid){
 function exportExactExcel() {
     if(!state.groups || state.groups.length === 0) return alert("ไม่มีข้อมูล");
     const ws_data = [
-        ["#", "PRODUCTS (รายการสินค้า)", "SHOW (ตัวโชว์)", "C1 (หลังร้าน)", "C2 (หน้าร้าน)", "C3", "DAILY (ขาย)", "OFFICE", "BOOTH", "MAIN (สต็อก)", "TOTAL (รวม)"]
+        ["#", "รายการสินค้า", "หน้าร้าน", "", "", "", "คลัง", "", "", "", "ชำรุด", "รวมทุกจุดเก็บ"],
+        ["", "", "SHOW", "C1", "C2", "C3", "DAILY", "OFFICE", "BOOTH", "MAIN", "DAMAGE", "ตามสูตรด้านล่าง"]
     ];
     let rowCount = 1;
     state.groups.forEach(group => {
-        ws_data.push([group.name, "", "", "", "", "", "", "", "", "", ""]);
+        ws_data.push([group.name, "", "", "", "", "", "", "", "", "", "", ""]);
         group.items.forEach((item) => {
-            const unit = item.unitPerBox || 1;
-            const mShow = parseFloat(item.zones.front?.show || 0);
-            const c1 = parseFloat(((item.zones.back.boxQty||0) * unit + (item.zones.back.pieceQty||0)).toFixed(4));
-            const m1 = item.zones.front?.m1 || 0;
-            const m2 = item.zones.front?.m2 || 0;
-            const m3 = item.zones.front?.m3 || 0;
-            const c2 = parseFloat((m1 + m2 + m3).toFixed(4));
-            const c3 = parseFloat(item.c3) || 0;
-            const total = parseFloat((c1 + c2 + mShow + c3).toFixed(4));
-
-            ws_data.push([
-                rowCount++, item.name, mShow, c1, c2, c3, item.daily||0, item.office||0, item.booth||0, item.main||0, total
-            ]);
+            const amounts = stockRowTotals(item);
+            ws_data.push([rowCount++, item.name, amounts.show, amounts.c1, amounts.c2, amounts.c3,
+                amounts.daily, amounts.office, amounts.booth, amounts.main, amounts.damage, amounts.total]);
         });
     });
 
     const wb = XLSX.utils.book_new();
     const ws = XLSX.utils.aoa_to_sheet(ws_data);
     const range = XLSX.utils.decode_range(ws['!ref']);
-    const colors = { header: "F3F4F6", group: "E5E7EB", show: "F3E8FF", c1_c2: "EFF6FF", c3: "FEFCE8", daily: "FEF08A", office: "DBEAFE", booth: "FEE2E2", main: "F9FAFB", total: "DBEAFE" };
+    ws['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 1, c: 0 } },
+        { s: { r: 0, c: 1 }, e: { r: 1, c: 1 } },
+        { s: { r: 0, c: 2 }, e: { r: 0, c: 5 } },
+        { s: { r: 0, c: 6 }, e: { r: 0, c: 9 } },
+        { s: { r: 0, c: 10 }, e: { r: 1, c: 10 } },
+        { s: { r: 0, c: 11 }, e: { r: 1, c: 11 } },
+    ];
+    const colors = { header: "0F3987", group: "E5EEF9", front: "DFF4FA", stock: "E8EFFB", damage: "F9E9E8", total: "D8F1F7" };
 
     for (let R = range.s.r; R <= range.e.r; ++R) {
         for (let C = range.s.c; C <= range.e.c; ++C) {
@@ -580,22 +604,25 @@ function exportExactExcel() {
             if (!ws[addr]) continue;
             let style = { font: { name: "Sarabun", sz: 11 }, border: { top: {style:"thin",color:{rgb:"E5E7EB"}}, bottom: {style:"thin",color:{rgb:"E5E7EB"}}, left: {style:"thin",color:{rgb:"E5E7EB"}}, right: {style:"thin",color:{rgb:"E5E7EB"}} }, alignment: { vertical: "center", horizontal: "center" } };
             if (C === 1) style.alignment.horizontal = "left";
-            if (R === 0) { style.fill = { fgColor: { rgb: colors.header } }; style.font = { bold: true }; }
-            else if (ws[XLSX.utils.encode_cell({r: R, c: 1})].v && !ws[XLSX.utils.encode_cell({r: R, c: 0})].v) { style.fill = { fgColor: { rgb: colors.group } }; style.font = { bold: true }; style.alignment.horizontal = "left"; }
+            if (R <= 1) {
+                const isFront = (R === 0 && C === 2) || (R === 1 && C >= 2 && C <= 5);
+                const isStock = (R === 0 && C === 6) || (R === 1 && C >= 6 && C <= 9);
+                const isDamage = C === 10;
+                const isTotal = C === 11;
+                style.fill = { fgColor: { rgb: isTotal ? colors.total : isDamage ? colors.damage : isFront ? colors.front : isStock ? colors.stock : colors.header } };
+                style.font = { bold: true, color: { rgb: R === 0 ? "FFFFFF" : "17385F" } };
+            }
+            else if (ws[XLSX.utils.encode_cell({r: R, c: 0})]?.v && !ws[XLSX.utils.encode_cell({r: R, c: 1})]?.v) { style.fill = { fgColor: { rgb: colors.group } }; style.font = { bold: true }; style.alignment.horizontal = "left"; }
             else {
-                if (C === 2) style.fill = { fgColor: { rgb: colors.show } };
-                else if (C === 3 || C === 4) style.fill = { fgColor: { rgb: colors.c1_c2 } };
-                else if (C === 5) style.fill = { fgColor: { rgb: colors.c3 } };
-                else if (C === 6) style.fill = { fgColor: { rgb: colors.daily } };
-                else if (C === 7) style.fill = { fgColor: { rgb: colors.office } };
-                else if (C === 8) style.fill = { fgColor: { rgb: colors.booth } };
-                else if (C === 9) style.fill = { fgColor: { rgb: colors.main } };
-                else if (C === 10) { style.fill = { fgColor: { rgb: colors.total } }; style.font = { bold: true, color: { rgb: "1E40AF" } }; }
+                if (C >= 2 && C <= 5) style.fill = { fgColor: { rgb: colors.front } };
+                else if (C >= 6 && C <= 9) style.fill = { fgColor: { rgb: colors.stock } };
+                else if (C === 10) style.fill = { fgColor: { rgb: colors.damage } };
+                else if (C === 11) { style.fill = { fgColor: { rgb: colors.total } }; style.font = { bold: true, color: { rgb: "1E40AF" } }; }
             }
             ws[addr].s = style;
         }
     }
-    ws['!cols'] = [{wch:5}, {wch:40}, {wch:12}, {wch:12}, {wch:12}, {wch:12}, {wch:12}, {wch:12}, {wch:12}, {wch:12}, {wch:15}];
+    ws['!cols'] = [{wch:5}, {wch:40}, ...Array.from({ length: 10 }, () => ({ wch: 12 }))];
     XLSX.utils.book_append_sheet(wb, ws, "StockData");
     XLSX.writeFile(wb, `SF_Stock_Report_${new Date().toISOString().slice(0,10)}.xlsx`);
 }
@@ -624,8 +651,8 @@ function compareDataWithSystem(excelData) {
 // ===================================================================
 const ACTION_LABEL = { update: 'แก้ตัวเลข', confirm: 'ยืนยัน', unconfirm: 'ยกเลิกยืนยัน', create: 'เพิ่มสินค้า', delete: 'ลบสินค้า',
     save_history: 'บันทึกวันนี้', login: 'เข้าสู่ระบบ', backup: 'สำรองข้อมูล', change_pin: 'เปลี่ยน PIN', change_admin_password: 'เปลี่ยนรหัสแอดมิน', install: 'ติดตั้งระบบ', edit_history: 'แก้ประวัติ' };
-const FIELD_LABEL = { back_box: 'หลังร้าน (ลัง)', back_piece: 'หลังร้าน (เศษ)', front_1: 'เครื่อง 1', front_2: 'เครื่อง 2', front_3: 'เครื่อง 3', front_show: 'ตัวโชว์',
-    fg_open: 'OPEN', fg_add: 'ADD', c3: 'C3', daily: 'DAILY', office: 'OFFICE', booth: 'BOOTH', main: 'MAIN', unit_per_box: 'ต่อลัง', ...ZONE_LABEL };
+const FIELD_LABEL = { ...ZONE_LABEL, back_box: 'หลังร้าน (ลัง)', back_piece: 'หลังร้าน (เศษ)', front_1: 'C1 หน้าร้าน', front_2: 'C2 หน้าร้าน', front_3: 'C3 หน้าร้าน', 'front_3+c3': 'C3 หน้าร้าน', front_show: 'SHOW หน้าร้าน',
+    fg_open: 'OPEN', fg_add: 'ADD', c3: 'C3 เดิม', daily: 'DAILY', office: 'OFFICE', booth: 'BOOTH', main: 'MAIN', damage: 'ชำรุด', unit_per_box: 'ต่อลัง' };
 let auditRows = [];
 const ADMIN_TABS = { audit: 'viewAudit', backup: 'exportBackup', pin: 'changePin' };
 
