@@ -88,6 +88,20 @@
             vertical-align: middle;
         }
         table.inv thead th small { display: block; color: #C7DDF5; font-size: 12px; font-weight: 500; line-height: 1.1; }
+        table.inv thead tr.group-band th { height: 34px; padding: 5px 7px; font-size: 13px; background: #0C2E69; border-bottom: 1px solid #6282B4; }
+        table.inv thead tr.group-band th.h-group-front { background: #0087BA; }
+        table.inv thead tr.group-band th.h-group-stock { background: #0F3987; }
+        table.inv thead tr.group-band th.h-group-damage { background: #8B5155; }
+        table.inv thead tr.group-band th.h-group-total { background: #075675; box-shadow: inset 0 -3px var(--sf-cyan); }
+        table.inv thead tr.group-band th[rowspan="2"] { position: sticky; top: 0; z-index: 7; }
+        table.inv thead tr.column-band th { position: sticky; top: 34px; z-index: 6; height: 42px; padding: 6px 5px; background: #1656A4; }
+        table.inv thead tr.column-band th.h-show,
+        table.inv thead tr.column-band th.h-c { background: #0087BA; }
+        table.inv thead tr.column-band th.h-daily,
+        table.inv thead tr.column-band th.h-office,
+        table.inv thead tr.column-band th.h-booth,
+        table.inv thead tr.column-band th.h-main { background: #0F3987; }
+        table.inv thead tr.column-band th.h-damage { background: #8B5155; }
         table.inv thead .h-name { text-align: left; padding-left: 12px; }
         table.inv thead .h-c { background: var(--sf-navy); }
         table.inv thead .h-total { background: #075675; box-shadow: inset 0 -3px var(--sf-cyan); }
@@ -109,7 +123,8 @@
         .p-meta { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; margin-top: 2px; }
         .unit-input { width: 54px; height: 22px; text-align: center; border: 1px solid #A8BAD0; border-radius: 4px; font: inherit; color: var(--ink); background: #fff; }
 
-        td.z-c2 { background: #EFF4FA; color: var(--muted); }
+        td.z-c1, td.z-c2, td.z-c3 { background: #EEF8FC; }
+        td.z-damage { background: #FFF5F3; }
         td.z-total { background: #E6F7FC; text-align: center; font-weight: 700; font-size: 15px; color: #084D69; min-width: 80px; }
 
         .cell-input { width: 100%; min-width: 56px; height: 30px; text-align: center; border: 1px solid transparent; background: transparent; border-radius: 4px; font: inherit; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -271,19 +286,24 @@
             <div class="table-scroll" id="inventory-scroll" tabindex="0" role="region" aria-label="ตารางสต็อก">
                 <table class="inv num" id="inventory-table">
                     <thead>
-                        <tr>
-                            <th scope="col" style="width:40px;">#</th>
-                            <th scope="col" class="h-name">รายการสินค้า</th>
-                            <th class="h-show">SHOW<small>ตัวโชว์</small></th>
-                            <th class="h-c">C1<small>หลังร้าน</small></th>
-                            <th class="h-c">C2<small>หน้าร้าน</small></th>
-                            <th class="h-c3">C3</th>
-                            <th class="h-daily">DAILY<small>ขาย</small></th>
-                            <th class="h-office">OFFICE</th>
-                            <th class="h-booth">BOOTH</th>
-                            <th class="h-main">MAIN<small>สต็อก</small></th>
-                            <th class="h-total">TOTAL<small>นับได้</small></th>
-                            <th scope="col" id="manage-products-column" style="width:40px;" aria-label="จัดการสินค้า" hidden></th>
+                        <tr class="group-band">
+                            <th scope="col" rowspan="2" style="width:40px;">#</th>
+                            <th scope="col" rowspan="2" class="h-name">รายการสินค้า</th>
+                            <th scope="colgroup" colspan="4" class="h-group-front">หน้าร้าน</th>
+                            <th scope="colgroup" colspan="4" class="h-group-stock">คลัง</th>
+                            <th scope="col" rowspan="2" class="h-group-damage">ชำรุด<small>Damage</small></th>
+                            <th scope="col" rowspan="2" class="h-group-total">รวมทุกจุดเก็บ<small>ตามสูตรด้านล่าง</small></th>
+                            <th scope="col" rowspan="2" id="manage-products-column" style="width:40px;" aria-label="จัดการสินค้า" hidden></th>
+                        </tr>
+                        <tr class="column-band">
+                            <th scope="col" class="h-show">SHOW<small>ตัวโชว์</small></th>
+                            <th scope="col" class="h-c">C1<small>เครื่อง 1</small></th>
+                            <th scope="col" class="h-c">C2<small>เครื่อง 2</small></th>
+                            <th scope="col" class="h-c">C3<small>เครื่อง 3</small></th>
+                            <th scope="col" class="h-daily">DAILY<small>ขาย</small></th>
+                            <th scope="col" class="h-office">OFFICE</th>
+                            <th scope="col" class="h-booth">BOOTH</th>
+                            <th scope="col" class="h-main">MAIN<small>สต็อก</small></th>
                         </tr>
                     </thead>
                     <tbody id="inventory-body"></tbody>
@@ -291,8 +311,8 @@
             </div>
         </div>
         <div class="legend">
-            <span><b>C2</b> รวมเครื่อง 1–3 จากมือถือ</span>
-            <span><b>TOTAL</b> = SHOW + C1 + C2 + C3</span>
+            <span><b>C1–C3</b> ยอดหน้าร้านแยกตามเครื่อง</span>
+            <span><b>รวมทุกจุดเก็บ</b> = SHOW + C1 + C2 + C3 + DAILY + OFFICE + BOOTH + MAIN + DAMAGE</span>
         </div>
     </main>
 
