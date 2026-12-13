@@ -52,7 +52,7 @@ function clientIp(req) {
 const todayBangkok = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date());
 
 const sessionActions = {
-  me: null, logout: null, read: null, update: null, confirm: null,
+  me: null, logout: null, read: null, update: null, update_front_c3_total: null, confirm: null,
   get_history_list: null, get_history_detail: null, get_dashboard_data: null,
   create: 'manageProducts', delete: 'manageProducts',
   save_history: 'manageHistory', update_history_record: 'manageHistory',
@@ -104,7 +104,7 @@ async function buildGroups(q) {
       },
       fg_open: n(r.fg_open),
       fg_add: n(r.fg_add),
-      c3: n(r.c3), daily: n(r.daily), office: n(r.office), booth: n(r.booth), main: n(r.main),
+      c3: n(r.c3), daily: n(r.daily), office: n(r.office), booth: n(r.booth), main: n(r.main), damage: n(r.damage),
       show: !!r.is_show,
       confirmedZones: conf[r.id] || {},
     });
@@ -222,6 +222,23 @@ const actions = {
       }
     });
     return { status: 'success', value: val };
+  },
+
+  async update_front_c3_total({ req, db, user, ip, body }) {
+    requirePost(req);
+    const id = String(body.id ?? '');
+    const value = numIn(body.value);
+    await db.begin(async (tx) => {
+      const rows = await tx`select name, front_3, c3 from products where id = ${id} for update`;
+      if (!rows.length) fail('ไม่พบสินค้า (อาจถูกลบไปแล้ว)', 404);
+      const row = rows[0];
+      const old = { mobile: Number(row.front_3), desktop: Number(row.c3) };
+      if (Math.abs(old.mobile + old.desktop - value) > 0.00005 || old.desktop !== 0) {
+        await tx`update products set front_3 = ${value}, c3 = 0 where id = ${id}`;
+        await audit(tx, user, ip, 'update', id, row.name, 'front_3+c3', old, { front_3: value, c3: 0 });
+      }
+    });
+    return { status: 'success', value };
   },
 
   async confirm({ req, db, user, ip, body }) {
