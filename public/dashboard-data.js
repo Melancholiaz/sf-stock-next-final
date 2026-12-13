@@ -17,12 +17,10 @@
         const sku = String(item.sku ?? '-');
         const cartonSize = amount(item.unitPerBox);
         const unitPerBox = cartonSize > 0 ? cartonSize : 1;
-        const back = item.zones?.back;
         const front = item.zones?.front;
-        // TOTAL ตามตารางสต็อก ไม่รวม DAILY, OFFICE, BOOTH หรือ MAIN
-        const c1 = round(amount(back?.boxQty) * unitPerBox + amount(back?.pieceQty));
-        const c2 = round(amount(front?.m1) + amount(front?.m2) + amount(front?.m3));
-        const totalStock = round(c1 + c2 + amount(front?.show) + amount(item.c3));
+        const front3 = amount(front?.m3) + amount(item.c3);
+        const totalStock = round(amount(front?.show) + amount(front?.m1) + amount(front?.m2) + front3 +
+            amount(item.daily) + amount(item.office) + amount(item.booth) + amount(item.main) + amount(item.damage));
         return { id, name, categoryName, sku, unitPerBox, totalStock, daily: amount(item.daily) };
     }
 
